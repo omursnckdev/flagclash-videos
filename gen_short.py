@@ -20,14 +20,21 @@ def pick(rnd, weights):
 
 
 SUPERPOWER_CHANCE = 0.66  # yarış dışındaki modlarda süper güç açık olma olasılığı
+# Arcade modları: silahlı top düellosu, çemberden kaçış, plinko eleme → kaç ülke (ağırlık)
+ARCADE_COUNTS = {"weapons": {2: 60, 3: 15, 4: 25}, "escape": {5: 20, 6: 45, 8: 35}, "plinko": {6: 40, 7: 40, 8: 20}}
 
 
-def build_config(rnd, forced, pool_ids, presets):
+def build_config(rnd, forced, pool_ids, presets, force_mode=None):
     """Rastgele mod/harita/kazanan ayarları (Studio'nun settings nesnesine yazılır)."""
+    # Marble race payı sabit (zorunlu 35, serbest 30); yeni arcade modları diğerlerinden pay aldı
     if forced:
-        mode = pick(rnd, {"race": 35, "onevsn": 25, "classic": 15, "empires": 10, "data": 10, "territory": 5})
+        mode = pick(rnd, {"race": 35, "weapons": 12, "escape": 8, "plinko": 8,
+                          "onevsn": 15, "classic": 8, "empires": 8, "data": 4, "territory": 2})
     else:
-        mode = pick(rnd, {"race": 30, "onevsn": 15, "classic": 15, "teams": 15, "empires": 8, "data": 10, "territory": 7})
+        mode = pick(rnd, {"race": 30, "weapons": 12, "escape": 10, "plinko": 10,
+                          "onevsn": 9, "classic": 7, "teams": 9, "empires": 6, "data": 4, "territory": 3})
+    if force_mode:  # test için: --mode ile belirli bir mod
+        mode = force_mode
     battle_map = pick(rnd, {"normal": 40, "shrink": 15, "blackhole": 15, "spinners": 15, "portals": 15})
     cfg = {"mode": mode, "map": "normal", "superpowers": False, "picks": [], "empirePicks": [],
            "includeHome": True, "homeWins": False}
@@ -56,7 +63,10 @@ def build_config(rnd, forced, pool_ids, presets):
         cfg.update(stat=rnd.choice(["military", "population", "gdp", "olympics"]), includeHome=home_on, homeWins=forced)
     elif mode == "territory":
         cfg.update(includeHome=home_on, homeWins=forced)
-    if mode != "race":  # Studio'da yarış modunda süper güç yok
+    elif mode in ARCADE_COUNTS:
+        cfg.update(includeHome=home_on, homeWins=forced)
+        cfg[mode + "Count"] = pick(rnd, ARCADE_COUNTS[mode])
+    if mode != "race" and mode not in ARCADE_COUNTS:  # yarış ve arcade modlarında süper güç yok
         cfg["superpowers"] = rnd.random() < SUPERPOWER_CHANCE
     return cfg
 
@@ -68,6 +78,9 @@ def describe(cfg, forced):
     if m == "onevsn": parts.append(f"{cfg['ovn']['hero']} vs {cfg['ovn']['count']} {cfg['ovn']['group']}")
     if m == "teams": parts.append(cfg["preset"])
     if m == "data": parts.append(cfg["stat"])
+    if m in ARCADE_COUNTS:
+        n = cfg[m + "Count"]
+        parts.append("1v1 duel" if m == "weapons" and n == 2 else f"{n} countries")
     if cfg.get("superpowers"): parts.append("superpowers")
     if cfg.get("map", "normal") != "normal" and m != "race": parts.append(cfg["map"])
     if forced: parts.append("Ottoman wins" if m == "empires" else "Türkiye wins")
@@ -156,7 +169,10 @@ def make_tags(title, info, cfg):
     m = cfg["mode"]
     tags += {"race": ["marble race", "marble run", "country race"], "onevsn": ["1 vs 5", "underdog"],
              "teams": ["team battle"], "empires": ["empires", "history"], "data": ["data", "comparison"],
-             "territory": ["territory war"], "classic": ["country battle"]}.get(m, [])
+             "territory": ["territory war"], "classic": ["country battle"],
+             "weapons": ["weapon balls", "ball battle", "sword vs spear"],
+             "escape": ["escape the circle", "bouncing balls", "satisfying"],
+             "plinko": ["plinko", "galton board", "satisfying"]}.get(m, [])
     if cfg.get("superpowers"): tags.append("superpowers")
     for n in info.get("lineup") or []:
         tags.append(n.lower().replace("\u0307", ""))
@@ -176,13 +192,14 @@ def main():
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--force-home", choices=["auto", "yes", "no"], default="auto")
     ap.add_argument("--timeout", type=int, default=900)
+    ap.add_argument("--mode", default=None, help="test için belirli mod (ör. weapons, escape, plinko)")
     a = ap.parse_args()
     seed = a.seed if a.seed is not None else int(time.time())
     rnd = random.Random(seed)
     forced = {"yes": True, "no": False}.get(a.force_home, rnd.random() < HOME_SHARE)
     out = Path(a.out)
     t0 = time.time()
-    cfg, info, saved, errors = asyncio.run(export(a.studio, out, lambda pool, presets: build_config(rnd, forced, pool, presets), a.timeout))
+    cfg, info, saved, errors = asyncio.run(export(a.studio, out, lambda pool, presets: build_config(rnd, forced, pool, presets, a.mode), a.timeout))
     result = {"ok": False, "seed": seed, "forced_home": forced, "config": cfg, "summary": describe(cfg, forced),
               "page_errors": errors, "message": info.get("msg")}
     mp4s = [p for p in saved if p.suffix == ".mp4"]

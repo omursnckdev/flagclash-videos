@@ -5,3 +5,5 @@
 - `run_short.sh` — üretir, videoyu `media` dalına koyar, YouTube'a yükleme için herkese açık `video_url` verir
 
 `media` dalı her çalışmada tek commit olarak üzerine yazılır; yüklemeden sonra silinir.
+
+Yeni arcade modları (Aralık 2026): `weapons` (silahlı top düellosu — her vuruşta silah güçlenir), `escape` (dönen halkalardan ilk çıkan kazanır, zıplamalar melodi çalar), `plinko` (her tur en düşük kutuya düşen elenir). Test için: `python3 gen_short.py --out out --mode weapons`.

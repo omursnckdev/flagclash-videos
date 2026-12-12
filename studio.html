@@ -303,13 +303,14 @@
     <select class="ctrl-btn" id="raceCountSel" data-modes="race" title="How many racers?">
       <option value="6">6 racers</option><option value="8">8 racers</option><option value="10">10 racers</option><option value="12">12 racers</option>
     </select>
-    <button class="ctrl-btn" id="countriesBtn" data-modes="classic data empires territory race">Countries: Random</button>
-    <label class="switch-wrap" id="incWrap" data-modes="classic data empires territory tournament race">
+    <select class="ctrl-btn" id="arcCountSel" data-modes="weapons escape plinko" title="How many countries?"></select>
+    <button class="ctrl-btn" id="countriesBtn" data-modes="classic data empires territory race weapons escape plinko">Countries: Random</button>
+    <label class="switch-wrap" id="incWrap" data-modes="classic data empires territory tournament race weapons escape plinko">
       <input type="checkbox" id="includeToggle" checked />
       <span class="switch"><span class="knob"></span></span>
       <span class="switch-label" id="incLabel">Include Türkiye</span>
     </label>
-    <label class="switch-wrap" id="winsWrap" data-modes="classic data empires territory tournament race">
+    <label class="switch-wrap" id="winsWrap" data-modes="classic data empires territory tournament race weapons escape plinko">
       <input type="checkbox" id="winsToggle" checked />
       <span class="switch"><span class="knob"></span></span>
       <span class="switch-label" id="winsLabel">Türkiye wins</span>
@@ -590,7 +591,10 @@ If you want to offset all timestamps of a track such that the first one is zero,
       onevsn:     { label: "1 vs N (underdog)" },
       race:       { label: "Marble race 🏁" },
       empires:    { label: "Empires (history)" },
-      territory:  { label: "Territory war (paint)" }
+      territory:  { label: "Territory war (paint)" },
+      weapons:    { label: "Weapon ball duel ⚔️" },
+      escape:     { label: "Escape the rings 🌀" },
+      plinko:     { label: "Plinko elimination 🎯" }
     };
     const MAPS = {
       normal:    { label: "Normal arena", tag: "" },
@@ -849,6 +853,34 @@ If you want to offset all timestamps of a track such that the first one is zero,
         og.gain.exponentialRampToValueAtTime(0.001, when + 0.42);
         osc.connect(og); og.connect(out);
         osc.start(when); osc.stop(when + 0.43);
+      } else if (type === "note") {
+        const freq = 523.25 * Math.pow(2, Math.floor(v * 24) / 12);
+        [[freq, "triangle", 0.17], [freq * 2, "sine", 0.05]].forEach(([f, ty, gv]) => {
+          const osc = ac.createOscillator(), g = ac.createGain();
+          osc.type = ty; osc.frequency.value = f;
+          g.gain.setValueAtTime(0.0001, when);
+          g.gain.linearRampToValueAtTime(gv, when + 0.005);
+          g.gain.exponentialRampToValueAtTime(0.001, when + 0.32);
+          osc.connect(g); g.connect(out);
+          osc.start(when); osc.stop(when + 0.34);
+        });
+      } else if (type === "clang") {
+        [1250, 1870, 2630].forEach((f, i) => {
+          const osc = ac.createOscillator(), g = ac.createGain();
+          osc.type = i ? "sine" : "triangle"; osc.frequency.value = f * (0.97 + v * 0.06);
+          g.gain.setValueAtTime(0.0001, when);
+          g.gain.linearRampToValueAtTime(0.14 / (i + 1), when + 0.002);
+          g.gain.exponentialRampToValueAtTime(0.001, when + 0.22);
+          osc.connect(g); g.connect(out);
+          osc.start(when); osc.stop(when + 0.24);
+        });
+        const noise = ac.createBufferSource();
+        noise.buffer = noiseBuffer(ac);
+        const hp = ac.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 2500;
+        const ng = ac.createGain();
+        ng.gain.setValueAtTime(0.0001, when); ng.gain.linearRampToValueAtTime(0.18, when + 0.002); ng.gain.exponentialRampToValueAtTime(0.001, when + 0.06);
+        noise.connect(hp); hp.connect(ng); ng.connect(out);
+        noise.start(when); noise.stop(when + 0.07);
       } else if (type === "win") {
         [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
           const t = when + idx * 0.11;
@@ -873,13 +905,13 @@ If you want to offset all timestamps of a track such that the first one is zero,
     let liveOut = null;
     let lastSnapLive = -1;
 
-    function playSound(type) {
+    function playSound(type, val) {
       if (dryRun) return;
       if (type === "snap") {
         if (simTime - lastSnapSim < SNAP_MIN_GAP) return;
         lastSnapSim = simTime;
       }
-      const v = Math.random();
+      const v = val !== undefined ? val : Math.random();
       if (exportMode) { soundEvents.push({ type, t: simTime, v }); return; }
       if (isMuted || !audioCtx) return;
       if (!liveOut) liveOut = createOutputChain(audioCtx);
@@ -1562,6 +1594,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       rival: { a: "TR", b: "GR", wins: [0, 0], games: [] }, rivalForce: "random",
       streak: { home: "TR", count: 0, best: 0, next: null, history: [] }, streakForce: "home",
       raceCount: 8, raceMap: "mixed",
+      weaponsCount: 2, escapeCount: 6, plinkoCount: 7,
       ovn: { hero: "TR", group: "nato", count: 5, force: "hero" }
     };
     let curTeams = PRESETS.nato_brics; // şu anki maçın takımları
@@ -1784,6 +1817,8 @@ If you want to offset all timestamps of a track such that the first one is zero,
       if (isTeamMode()) return teamScoreText();
       if (isTerritory()) return "🎨 " + Math.round(TERR_TIME - Math.min(TERR_TIME, simTime)) + "s left";
       if (isRace() && race) return `🏁 ${race.order.length} / ${countries.length} finished${race.dead.length ? ` · ☠ ${race.dead.length}` : ""}`;
+      if (arc && arc.mode === "escape") { const b = Math.max(...countries.map((c) => c.best || 0)); return `🌀 Ring ${Math.min(ESC_RINGS, b + 1)} / ${ESC_RINGS}`; }
+      if (arc && arc.mode === "plinko") return `🎯 Round ${Math.max(1, arc.round)} · ${countries.filter((c) => !c.out).length} left`;
       const alive = countries.filter((k) => k.alive).length;
       return `${alive} / ${countries.length} ${settings.mode === "empires" ? "Empires" : "Countries"}`;
     }
@@ -1811,7 +1846,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
     let race = null;
     function isRace() { return settings.mode === "race"; }
     function raceMap() { return RACE_MAPS[settings.raceMap] || RACE_MAPS.mixed; }
-    function totalBalls() { return isRace() ? (RACE_COUNTS.includes(settings.raceCount) ? settings.raceCount : 8) : TOTAL_BALLS; }
+    function totalBalls() { return isRace() ? (RACE_COUNTS.includes(settings.raceCount) ? settings.raceCount : 8) : isArcade() ? arcCount() : TOTAL_BALLS; }
 
     function buildTrack() {
       const T = { segs: [], pegs: [], spins: [], lava: [], doors: [], safe: [], sections: [], buckets: new Map() };
@@ -2503,6 +2538,782 @@ If you want to offset all timestamps of a track such that the first one is zero,
       ctx.restore();
     }
 
+    // ================= ARCADE MODLARI: silahlı top düellosu · çemberden kaçış · plinko eleme =================
+    // Hepsi düz fizik + tohumlu rastgelelik (rng): maç üretici aynı tohumla birebir aynı maçı bulur.
+    const ARC_COUNTS = { weapons: [2, 3, 4], escape: [5, 6, 8], plinko: [6, 7, 8] };
+    const ARC_DEFAULT = { weapons: 2, escape: 6, plinko: 7 };
+    function isArcade(m = settings.mode) { return m === "weapons" || m === "escape" || m === "plinko"; }
+    function arcCount() {
+      const m = settings.mode, v = settings[m + "Count"];
+      return ARC_COUNTS[m].includes(v) ? v : ARC_DEFAULT[m];
+    }
+    let arc = null; // aktif arcade maçının durumu (null = arcade değil)
+    const EMOJI_FONT = "'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif";
+    const UI_FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+
+    function arcBallBall(list, e) {
+      for (let i = 0; i < list.length; i++) {
+        for (let j = i + 1; j < list.length; j++) {
+          const a = list[i], b = list[j];
+          const dx = b.x - a.x, dy = b.y - a.y, md = a.r + b.r;
+          const d2 = dx * dx + dy * dy;
+          if (d2 >= md * md || d2 < 1e-9) continue;
+          const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, push = (md - d) / 2;
+          a.x -= nx * push; a.y -= ny * push; b.x += nx * push; b.y += ny * push;
+          const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+          if (vn < 0) {
+            const k = (-(1 + e) * vn) / 2;
+            a.vx -= k * nx; a.vy -= k * ny; b.vx += k * nx; b.vy += k * ny;
+          }
+        }
+      }
+    }
+    function clampSpeed(b, lo, hi) {
+      const s = Math.hypot(b.vx, b.vy);
+      if (s < 1e-6) return;
+      if (s < lo) { b.vx *= lo / s; b.vy *= lo / s; }
+      else if (s > hi) { b.vx *= hi / s; b.vy *= hi / s; }
+    }
+    // Parçacıklar, sarsıntı ve uçan yazılar (görsel; simülasyonu etkilemez)
+    function arcFxStep(dt) {
+      const friction = Math.pow(0.96, dt * 60);
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        p.vx *= friction; p.vy *= friction;
+        p.life -= p.decay * dt;
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+      for (let i = arc.texts.length - 1; i >= 0; i--) if (simTime - arc.texts[i].t0 > arc.texts[i].life) arc.texts.splice(i, 1);
+      if (shakeAmount > 0) { shakeAmount *= Math.pow(0.85, dt * 60); if (shakeAmount < 0.2) shakeAmount = 0; }
+    }
+    function arcText(text, x, y, color, size, life) {
+      if (dryRun) return;
+      arc.texts.push({ text, x, y, color, size: size || 20, life: life || 0.9, t0: simTime });
+    }
+    function arcFeed(text, color) {
+      if (dryRun) return;
+      arc.feed.push({ text, color, t0: simTime });
+      if (arc.feed.length > 3) arc.feed.shift();
+    }
+    // Melodi: zıplamalar sırayla bir pentatonik ezginin notalarını çalar (bu türün imza sesi)
+    const MELODY = [0, 4, 7, 12, 7, 4, 9, 12, 16, 12, 9, 7, 4, 7, 12, 16, 19, 16, 12, 9, 7, 4, 2, 0];
+    function playMelody(minGap) {
+      if (dryRun || simTime - arc.lastNote < (minGap || 0.07)) return;
+      arc.lastNote = simTime;
+      const k = MELODY[arc.noteIdx++ % MELODY.length];
+      playSound("note", (k + 0.5) / 24);
+    }
+
+    function setupArcade() {
+      arc = { mode: settings.mode, texts: [], feed: [], lastNote: -1, noteIdx: 0, leadChanges: 0, leader: null, leaderSince: 0, leadTime: {}, nudges: 0 };
+      for (const c of countries) { c.rot = 0; c.out = false; c.hitFlash = 0; }
+      if (settings.mode === "weapons") setupWeapons();
+      else if (settings.mode === "escape") setupEscape();
+      else setupPlinko();
+    }
+    function arcStep(dt) {
+      if (arc.mode === "weapons") weaponsStep(dt);
+      else if (arc.mode === "escape") escapeStep(dt);
+      else plinkoStep(dt);
+      for (const c of countries) if (c.hitFlash > 0) c.hitFlash -= dt * 4;
+      arcFxStep(dt);
+    }
+    function arcTrackLeader(id, dt) {
+      if (!id || winner) return;
+      if (arc.leader !== id) {
+        if (arc.leader && simTime - arc.leaderSince > 0.5) arc.leadChanges++;
+        arc.leader = id; arc.leaderSince = simTime;
+      }
+      arc.leadTime[id] = (arc.leadTime[id] || 0) + dt;
+    }
+    function arcEliminate(c, color) {
+      if (c.out) return;
+      c.out = true;
+      c.alive = false;
+      eliminatedCount++;
+      createParticles(c.x, c.y, color || c.color, 34);
+      createParticles(c.x, c.y, "#ffffff", 12);
+      playEliminationSound();
+      shakeAmount = Math.max(shakeAmount, 10);
+      if (!dryRun) arc.deaths = (arc.deaths || []).concat([{ x: c.x, y: c.y, t: simTime }]);
+      const left = countries.filter((k) => !k.out);
+      if (!winner && left.length === 1) { winner = left[0]; declareWinner(); }
+    }
+
+    // ---------------- 1) SİLAHLI TOP DÜELLOSU ----------------
+    // Kutu arena + yerçekimi. Her topun etrafında dönen bir silahı var. Silah rakibe değerse can götürür
+    // ve silah güçlenir (kılıç: hasar, mızrak: boy, hançer: dönüş hızı, çekiç: hasar+hız).
+    // İki silah çarpışırsa (parry) ikisi de dönüş yönünü değiştirir.
+    const WB_L = 30, WB_R = W - 30, WB_T = 236, WB_B = 716;
+    const WB_BALL = 33, WB_HP = 100, WB_G = 900;
+    const WEAPONS = {
+      sword:  { label: "SWORD",   emoji: "🗡️", len: 74, dmg: 6,  spin: 4.2, blades: 1, grow: (w) => { w.dmg += 2; }, stat: (w) => `DMG ${w.dmg}` },
+      spear:  { label: "SPEAR",   emoji: "🔱", len: 88, dmg: 7,  spin: 3.0, blades: 1, grow: (w) => { w.len = Math.min(165, w.len + 8); }, stat: (w) => `REACH ${Math.round(w.len)}` },
+      dagger: { label: "DAGGERS", emoji: "🔪", len: 46, dmg: 4,  spin: 6.5, blades: 2, grow: (w) => { w.spin = Math.min(20, w.spin + 1.1); }, stat: (w) => `SPEED ${w.spin.toFixed(1)}` },
+      hammer: { label: "HAMMER",  emoji: "🔨", len: 62, dmg: 11, spin: 2.5, blades: 1, grow: (w) => { w.dmg += 3; w.spin = Math.min(9, w.spin + 0.35); }, stat: (w) => `DMG ${w.dmg}` }
+    };
+    function setupWeapons() {
+      const types = shuffleRng(Object.keys(WEAPONS));
+      const n = countries.length;
+      const cx = (WB_L + WB_R) / 2, cy = (WB_T + WB_B) / 2;
+      countries.forEach((c, i) => {
+        const a = -Math.PI / 2 + (i * Math.PI * 2) / n + (n === 2 ? Math.PI / 2 : 0);
+        c.r = WB_BALL;
+        c.x = cx + Math.cos(a) * 130; c.y = cy + Math.sin(a) * 120;
+        const va = rng() * Math.PI * 2, sp = 330 + rng() * 140;
+        c.vx = Math.cos(va) * sp; c.vy = Math.sin(va) * sp;
+        c.hp = WB_HP;
+        const T = WEAPONS[types[i % types.length]];
+        c.weapon = { type: types[i % types.length], len: T.len, dmg: T.dmg, spin: T.spin, dir: rng() < 0.5 ? 1 : -1, ang: rng() * Math.PI * 2, hits: 0 };
+      });
+      arc.cd = {};
+      arc.hpLead = null; arc.hpLeadChanges = 0;
+    }
+    function bladeSeg(c, k) {
+      const w = c.weapon, a = w.ang + (k * Math.PI * 2) / WEAPONS[w.type].blades;
+      const ux = Math.cos(a), uy = Math.sin(a);
+      return { x1: c.x + ux * c.r * 0.7, y1: c.y + uy * c.r * 0.7, x2: c.x + ux * (c.r + w.len), y2: c.y + uy * (c.r + w.len) };
+    }
+    function segSegDist2(a, b) {
+      const cross = (ax, ay, bx, by) => ax * by - ay * bx;
+      const d1x = a.x2 - a.x1, d1y = a.y2 - a.y1, d2x = b.x2 - b.x1, d2y = b.y2 - b.y1;
+      const den = cross(d1x, d1y, d2x, d2y);
+      if (Math.abs(den) > 1e-9) {
+        const s = cross(b.x1 - a.x1, b.y1 - a.y1, d2x, d2y) / den;
+        const u = cross(b.x1 - a.x1, b.y1 - a.y1, d1x, d1y) / den;
+        if (s >= 0 && s <= 1 && u >= 0 && u <= 1) return { d2: 0, x: a.x1 + s * d1x, y: a.y1 + s * d1y };
+      }
+      const c = [
+        [distToSegmentSquared(a.x1, a.y1, b.x1, b.y1, b.x2, b.y2), a.x1, a.y1],
+        [distToSegmentSquared(a.x2, a.y2, b.x1, b.y1, b.x2, b.y2), a.x2, a.y2],
+        [distToSegmentSquared(b.x1, b.y1, a.x1, a.y1, a.x2, a.y2), b.x1, b.y1],
+        [distToSegmentSquared(b.x2, b.y2, a.x1, a.y1, a.x2, a.y2), b.x2, b.y2]
+      ].sort((p, q) => p[0] - q[0])[0];
+      return { d2: c[0], x: c[1], y: c[2] };
+    }
+    function weaponsStep(dt) {
+      const t = simTime;
+      const live = countries.filter((c) => !c.out);
+      const fight = t >= 1.2; // ilk an: herkes yerini alsın
+      for (const c of live) {
+        c.vy += WB_G * dt;
+        c.x += c.vx * dt; c.y += c.vy * dt;
+        c.rot += (c.vx / c.r) * dt * 0.5;
+        let bounced = false;
+        if (c.x - c.r < WB_L) { c.x = WB_L + c.r; c.vx = Math.abs(c.vx); bounced = true; }
+        if (c.x + c.r > WB_R) { c.x = WB_R - c.r; c.vx = -Math.abs(c.vx); bounced = true; }
+        if (c.y - c.r < WB_T) { c.y = WB_T + c.r; c.vy = Math.abs(c.vy); bounced = true; }
+        if (c.y + c.r > WB_B) { c.y = WB_B - c.r; c.vy = -Math.abs(c.vy); bounced = true; }
+        if (bounced) clampSpeed(c, 380, 1050);
+        if (!winner) c.weapon.ang += c.weapon.spin * c.weapon.dir * dt;
+      }
+      arcBallBall(live, 1);
+      for (const c of live) clampSpeed(c, 0, 1100);
+      if (!fight || winner) return;
+      const boost = t > 45 ? 2 : 1; // uzarsa "sudden death": hasar ikiye katlanır
+      // Silah - silah çarpışması (parry)
+      for (let i = 0; i < live.length; i++) {
+        for (let j = i + 1; j < live.length; j++) {
+          const a = live[i], b = live[j], key = `c${a.id}-${b.id}`;
+          if ((arc.cd[key] || 0) > t) continue;
+          let hit = null;
+          for (let ka = 0; ka < WEAPONS[a.weapon.type].blades && !hit; ka++) {
+            for (let kb = 0; kb < WEAPONS[b.weapon.type].blades && !hit; kb++) {
+              const r = segSegDist2(bladeSeg(a, ka), bladeSeg(b, kb));
+              if (r.d2 < 36) hit = r;
+            }
+          }
+          if (!hit) continue;
+          arc.cd[key] = t + 0.25;
+          a.weapon.dir *= -1; b.weapon.dir *= -1;
+          const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1;
+          a.vx -= (dx / d) * 140; a.vy -= (dy / d) * 140; b.vx += (dx / d) * 140; b.vy += (dy / d) * 140;
+          createParticles(hit.x, hit.y, "#fde68a", 10);
+          playSound("clang");
+        }
+      }
+      // Silah - top teması (hasar)
+      for (const a of live) {
+        for (const v of live) {
+          if (a === v || a.out || v.out) continue;
+          const key = `h${a.id}-${v.id}`;
+          if ((arc.cd[key] || 0) > t) continue;
+          let touched = false;
+          for (let k = 0; k < WEAPONS[a.weapon.type].blades && !touched; k++) {
+            const s = bladeSeg(a, k);
+            if (distToSegmentSquared(v.x, v.y, s.x1, s.y1, s.x2, s.y2) < v.r * v.r) touched = true;
+          }
+          if (!touched) continue;
+          arc.cd[key] = t + 0.4;
+          const dmg = a.weapon.dmg * boost;
+          v.hp = Math.max(0, v.hp - dmg);
+          v.hitFlash = 1;
+          const dx = v.x - a.x, dy = v.y - a.y, d = Math.hypot(dx, dy) || 1;
+          v.vx += (dx / d) * 300; v.vy += (dy / d) * 300 - 80;
+          a.weapon.hits++;
+          WEAPONS[a.weapon.type].grow(a.weapon);
+          arcText("-" + dmg, v.x, v.y - v.r - 6, "#f87171", 24, 0.8);
+          arcText(WEAPONS[a.weapon.type].stat(a.weapon) + " ↑", a.x, a.y + a.r + 16, "#facc15", 13, 0.9);
+          createParticles(v.x, v.y, v.color, 10);
+          playSound("snap");
+          shakeAmount = Math.max(shakeAmount, 4);
+          if (v.hp <= 0) arcEliminate(v);
+        }
+      }
+      // Canı en yüksek olan = lider (lider değişimi heyecan puanı için)
+      const lead = live.filter((c) => !c.out).reduce((m, c) => (!m || c.hp > m.hp ? c : m), null);
+      if (lead && live.some((c) => c !== lead && !c.out && c.hp < lead.hp)) arcTrackLeader(lead.id, dt);
+    }
+    function weaponsScore() {
+      const n = countries.length;
+      let p = Math.max(0, 22 - winnerTime) + Math.max(0, winnerTime - 42) * 1.5;
+      p += Math.max(0, winner.hp - 45) / 12;           // yakın bitiş: kazananın canı az kalsın
+      p += Math.max(0, (n === 2 ? 2 : 3) - arc.leadChanges) * 1.2;
+      return p;
+    }
+    function drawWeapon(c) {
+      const w = c.weapon, T = WEAPONS[w.type];
+      for (let k = 0; k < T.blades; k++) {
+        const a = w.ang + (k * Math.PI * 2) / T.blades;
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        ctx.rotate(a);
+        ctx.shadowColor = c.color;
+        ctx.shadowBlur = 10;
+        ctx.lineJoin = "round";
+        const r0 = c.r * 0.7, r1 = c.r + w.len;
+        if (w.type === "sword" || w.type === "dagger") {
+          const hw = w.type === "dagger" ? 5 : 4.5, guard = w.type === "dagger" ? 7 : 11;
+          ctx.fillStyle = "#3f2a14"; ctx.fillRect(r0, -3, c.r + 6 - r0, 6);
+          ctx.fillStyle = "#d4af37"; ctx.fillRect(c.r + 4, -guard, 5, guard * 2);
+          ctx.beginPath();
+          ctx.moveTo(c.r + 9, -hw); ctx.lineTo(r1 - 12, -hw * 0.8); ctx.lineTo(r1, 0); ctx.lineTo(r1 - 12, hw * 0.8); ctx.lineTo(c.r + 9, hw);
+          ctx.closePath();
+          ctx.fillStyle = "#e5e7eb"; ctx.fill();
+          ctx.strokeStyle = c.color; ctx.lineWidth = 2; ctx.stroke();
+        } else if (w.type === "spear") {
+          ctx.strokeStyle = "#b45309"; ctx.lineWidth = 4.5; ctx.lineCap = "round";
+          ctx.beginPath(); ctx.moveTo(r0, 0); ctx.lineTo(r1 - 16, 0); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(r1 - 20, -8); ctx.lineTo(r1, 0); ctx.lineTo(r1 - 20, 8); ctx.closePath();
+          ctx.fillStyle = "#e5e7eb"; ctx.fill(); ctx.strokeStyle = c.color; ctx.lineWidth = 2; ctx.stroke();
+        } else {
+          ctx.strokeStyle = "#92400e"; ctx.lineWidth = 5; ctx.lineCap = "round";
+          ctx.beginPath(); ctx.moveTo(r0, 0); ctx.lineTo(r1 - 10, 0); ctx.stroke();
+          const hs = 14 + Math.min(10, (w.dmg - 11) * 0.6);
+          roundRectPath(ctx, r1 - 18, -hs, 18, hs * 2, 4);
+          ctx.fillStyle = "#9ca3af"; ctx.fill(); ctx.strokeStyle = c.color; ctx.lineWidth = 2.2; ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+    function drawWeaponsArena() {
+      ctx.save();
+      roundRectPath(ctx, WB_L, WB_T, WB_R - WB_L, WB_B - WB_T, 10);
+      ctx.fillStyle = "#0a0a0f"; ctx.fill();
+      ctx.strokeStyle = "#e5e5e5"; ctx.lineWidth = 3.5;
+      ctx.shadowColor = "rgba(255,255,255,0.45)"; ctx.shadowBlur = 12;
+      ctx.stroke();
+      ctx.restore();
+      for (const c of countries) if (!c.out) drawWeapon(c);
+      for (const c of countries) {
+        if (c.out) continue;
+        drawArcBall(c);
+        ctx.save();
+        ctx.font = `900 ${c.hp >= 100 ? 19 : 22}px ${UI_FONT}`;
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.lineWidth = 4; ctx.strokeStyle = "rgba(0,0,0,0.85)";
+        ctx.strokeText(String(Math.ceil(c.hp)), c.x, c.y + 1);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(String(Math.ceil(c.hp)), c.x, c.y + 1);
+        ctx.restore();
+      }
+    }
+    // Üstte can çubukları: bayrak · ad · silah · can · güçlenen değer
+    function drawWeaponsBars() {
+      const n = countries.length, x0 = 18, gap = 8, top = 66;
+      const w = (W - 2 * x0 - gap * (n - 1)) / n;
+      countries.forEach((c, i) => {
+        const x = x0 + i * (w + gap), T = WEAPONS[c.weapon.type];
+        ctx.save();
+        ctx.globalAlpha = c.out ? 0.45 : 1;
+        roundRectPath(ctx, x, top, w, 62, 10);
+        ctx.fillStyle = "rgba(15,15,15,0.78)"; ctx.fill();
+        ctx.strokeStyle = c.color; ctx.lineWidth = 1.5; ctx.stroke();
+        drawFlag(ctx, c.id, x + 16, top + 17, 10);
+        ctx.font = `800 ${n > 2 ? 11 : 14}px ${UI_FONT}`;
+        ctx.fillStyle = "#ffffff"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        let nm = c.name;
+        while (ctx.measureText(nm).width > w - 54 && nm.length > 3) nm = nm.slice(0, -1);
+        ctx.fillText(nm === c.name ? nm : nm + "…", x + 31, top + 17);
+        ctx.font = `13px ${EMOJI_FONT}`; ctx.textAlign = "right";
+        ctx.fillText(T.emoji, x + w - 8, top + 17);
+        const bw = w - 16, frac = Math.max(0, c.hp / WB_HP);
+        roundRectPath(ctx, x + 8, top + 31, bw, 9, 4.5);
+        ctx.fillStyle = "rgba(255,255,255,0.12)"; ctx.fill();
+        if (frac > 0) { roundRectPath(ctx, x + 8, top + 31, Math.max(9, bw * frac), 9, 4.5); ctx.fillStyle = frac > 0.5 ? "#4ade80" : frac > 0.25 ? "#facc15" : "#f87171"; ctx.fill(); }
+        ctx.font = `700 ${n > 2 ? 10 : 12}px ${UI_FONT}`;
+        ctx.fillStyle = "#d4d4d4"; ctx.textAlign = "left";
+        ctx.fillText(c.out ? "☠ OUT" : `${Math.ceil(c.hp)} HP`, x + 8, top + 51);
+        ctx.fillStyle = "#facc15"; ctx.textAlign = "right";
+        ctx.fillText(T.stat(c.weapon), x + w - 8, top + 51);
+        ctx.restore();
+      });
+    }
+
+    // ---------------- 2) ÇEMBERDEN KAÇIŞ ----------------
+    // İç içe dönen halkalar, her birinde bir delik. Toplar yerçekimiyle zıplar; delikten geçen bir üst halkaya çıkar
+    // (geri de düşebilir). En dış halkadan ilk çıkan kazanır. Her zıplama ezginin sıradaki notasını çalar.
+    const ESC_CX = CENTER_X, ESC_CY = 480, ESC_RINGS = 6, ESC_R0 = 62, ESC_DR = 34, ESC_TH = 5;
+    const ESC_BALL = 11, ESC_G = 520, ESC_GAP_PX = 50;
+    const ESC_HUES = [0, 30, 55, 140, 200, 280];
+    function setupEscape() {
+      arc.rings = [];
+      for (let k = 0; k < ESC_RINGS; k++) {
+        const R = ESC_R0 + k * ESC_DR;
+        arc.rings.push({ R, gap: ESC_GAP_PX / R, a: rng() * Math.PI * 2, w: (0.55 + rng() * 0.75) * (k % 2 ? -1 : 1), flash: 0 });
+      }
+      const n = countries.length;
+      countries.forEach((c, i) => {
+        c.r = ESC_BALL;
+        const a = (i * Math.PI * 2) / n + rng() * 0.3;
+        c.x = ESC_CX + Math.cos(a) * 26; c.y = ESC_CY + Math.sin(a) * 26;
+        const va = rng() * Math.PI * 2, sp = 260 + rng() * 120;
+        c.vx = Math.cos(va) * sp; c.vy = Math.sin(va) * sp;
+        c.lvl = 0; c.best = 0; c.done = false;
+      });
+      arc.order = [];
+      arc.firstTimes = [];
+    }
+    const wrapPi = (a) => { a = (a + Math.PI) % (Math.PI * 2); if (a < 0) a += Math.PI * 2; return a - Math.PI; };
+    function escapeStep(dt) {
+      const t = simTime;
+      for (const g of arc.rings) { g.a += g.w * dt; if (g.flash > 0) g.flash -= dt * 2; }
+      const live = countries.filter((c) => !c.done);
+      for (const b of live) {
+        b.vy += ESC_G * dt;
+        b.x += b.vx * dt; b.y += b.vy * dt;
+        b.rot += (b.vx / b.r) * dt * 0.6;
+        const dx = b.x - ESC_CX, dy = b.y - ESC_CY;
+        const d = Math.hypot(dx, dy) || 1e-6;
+        const nx = dx / d, ny = dy / d;
+        const phi = Math.atan2(dy, dx);
+        let bounced = false;
+        for (const g of arc.rings) {
+          if (Math.abs(d - g.R) >= b.r + ESC_TH / 2) continue;
+          const half = g.gap / 2;
+          if (Math.abs(wrapPi(phi - g.a)) >= half) {
+            const vn = b.vx * nx + b.vy * ny;
+            if (d < g.R) {
+              const tgt = g.R - b.r - ESC_TH / 2;
+              b.x = ESC_CX + nx * tgt; b.y = ESC_CY + ny * tgt;
+              if (vn > 0) { b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny; bounced = true; }
+            } else {
+              const tgt = g.R + b.r + ESC_TH / 2;
+              b.x = ESC_CX + nx * tgt; b.y = ESC_CY + ny * tgt;
+              if (vn < 0) { b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny; bounced = true; }
+            }
+          }
+          // deliğin iki ucu (yuvarlak kapak)
+          for (const s of [-1, 1]) {
+            const ea = g.a + s * half;
+            const ex = ESC_CX + Math.cos(ea) * g.R, ey = ESC_CY + Math.sin(ea) * g.R;
+            const ddx = b.x - ex, ddy = b.y - ey, dd = Math.hypot(ddx, ddy), md = b.r + ESC_TH / 2;
+            if (dd < md && dd > 1e-6) {
+              const ux = ddx / dd, uy = ddy / dd;
+              b.x = ex + ux * md; b.y = ey + uy * md;
+              const vn = b.vx * ux + b.vy * uy;
+              if (vn < 0) { b.vx -= 2 * vn * ux; b.vy -= 2 * vn * uy; bounced = true; }
+            }
+          }
+        }
+        if (bounced) { clampSpeed(b, 270, 820); playMelody(0.075); }
+      }
+      arcBallBall(live, 1);
+      for (const b of live) clampSpeed(b, 0, 900);
+      // Seviye: içinde kalan halka sayısı. Yeni rekor = halka parlar.
+      for (const b of live) {
+        const d = Math.hypot(b.x - ESC_CX, b.y - ESC_CY);
+        let lvl = 0;
+        for (const g of arc.rings) if (d > g.R) lvl++;
+        b.lvl = lvl;
+        if (lvl > b.best && lvl < ESC_RINGS) {
+          b.best = lvl;
+          arc.rings[lvl - 1].flash = 1;
+          const top = Math.max(...countries.map((c) => c.best));
+          if (lvl === top && !winner) { arcFeed(`${b.name} → RING ${lvl + 1}`, b.color); playSound("power"); }
+        }
+        if (d > ESC_R0 + (ESC_RINGS - 1) * ESC_DR + b.r + ESC_TH + 2) {
+          b.done = true; b.best = ESC_RINGS;
+          b.vx = b.vy = 0;
+          arc.order.push(b); arc.firstTimes.push(t);
+          createParticles(b.x, b.y, b.color, 40);
+          createParticles(b.x, b.y, "#ffffff", 20);
+          if (!winner) { winner = b; declareWinner(); }
+        }
+      }
+      const st = escapeStandings();
+      if (st[0] && !st[0].done) arcTrackLeader(st[0].id, dt);
+    }
+    function escapeStandings() {
+      const prog = (c) => (c.done ? 100 + (10 - arc.order.indexOf(c)) : c.lvl + Math.hypot(c.x - ESC_CX, c.y - ESC_CY) / 1000);
+      return countries.slice().sort((a, b) => prog(b) - prog(a));
+    }
+    function escapeScore() {
+      let p = Math.max(0, 24 - winnerTime) + Math.max(0, winnerTime - 42) * 1.5;
+      p += Math.max(0, 4 - arc.leadChanges) * 1.0;
+      const runner = Math.max(...countries.filter((c) => c !== winner).map((c) => c.best));
+      p += Math.max(0, ESC_RINGS - 2 - runner) * 1.5;  // ikinci de dış halkalara yaklaşmış olsun
+      const share = (arc.leadTime[winner.id] || 0) / Math.max(1, winnerTime);
+      p += Math.max(0, share - 0.55) * 6;               // kazanan baştan sona önde olmasın
+      return p;
+    }
+    function drawEscapeArena() {
+      for (let k = 0; k < arc.rings.length; k++) {
+        const g = arc.rings[k], half = g.gap / 2;
+        ctx.save();
+        const hue = ESC_HUES[k % ESC_HUES.length];
+        ctx.strokeStyle = `hsl(${hue}, 90%, ${60 + 25 * Math.max(0, g.flash)}%)`;
+        ctx.shadowColor = `hsl(${hue}, 90%, 60%)`;
+        ctx.shadowBlur = 10 + 16 * Math.max(0, g.flash);
+        ctx.lineWidth = ESC_TH + 2 * Math.max(0, g.flash);
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.arc(ESC_CX, ESC_CY, g.R, g.a + half, g.a - half + Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      for (const c of countries) drawArcBall(c, c.done ? "#facc15" : null);
+      const st = escapeStandings();
+      if (st[0] && !winner) {
+        ctx.save();
+        ctx.font = `16px ${EMOJI_FONT}`;
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("👑", st[0].x, st[0].y - st[0].r - 11);
+        ctx.restore();
+      }
+      if (winner) {
+        ctx.save();
+        ctx.font = `20px ${EMOJI_FONT}`;
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("👑", winner.x, winner.y - winner.r - 13);
+        ctx.restore();
+      }
+    }
+    // Sağ üst: canlı sıralama (halka seviyesi)
+    function drawArcStandings(rows, label) {
+      if (simTime < INTRO_TIME - 0.3 || winner) return;
+      ctx.save();
+      const rx = W - 16, rw = 196, rh = 25;
+      let ry = 70;
+      roundRectPath(ctx, rx - rw, ry, rw, rows.length * rh + 10, 12);
+      ctx.fillStyle = "rgba(15,15,15,0.72)"; ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.lineWidth = 1; ctx.stroke();
+      ry += 5;
+      rows.forEach((c, i) => {
+        const cy = ry + i * rh + rh / 2;
+        ctx.font = `800 13px ${UI_FONT}`;
+        ctx.fillStyle = i === 0 ? "#facc15" : "#d4d4d4";
+        ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        ctx.fillText(String(i + 1), rx - rw + 10, cy);
+        drawFlag(ctx, c.id, rx - rw + 34, cy, 9);
+        ctx.fillStyle = "#ffffff";
+        let nm = c.name;
+        while (ctx.measureText(nm).width > rw - 118 && nm.length > 3) nm = nm.slice(0, -1);
+        ctx.fillText(nm === c.name ? nm : nm + "…", rx - rw + 49, cy);
+        ctx.fillStyle = "#a3a3a3"; ctx.textAlign = "right";
+        ctx.fillText(label(c), rx - 10, cy);
+      });
+      ctx.restore();
+    }
+
+    // ---------------- 3) PLİNKO ELEME ----------------
+    // Her turda kalan her ülke bir top bırakır; toplar çivilerden sekip kutulara düşer.
+    // En düşük puanlı kutuya düşen elenir (eşitlikte en son düşen). Tek ülke kalana kadar sürer.
+    const PK_L = 30, PK_R = W - 30, PK_DROP_Y = 262, PK_PEG_Y0 = 318, PK_ROWS = 9, PK_ROW_GAP = 32, PK_COL_GAP = 44, PK_PEG_R = 4.5;
+    const PK_BALL = 11, PK_G = 1000, PK_BINS = 9;
+    const PK_BIN_TOP = PK_PEG_Y0 + (PK_ROWS - 1) * PK_ROW_GAP + 36, PK_FLOOR = PK_BIN_TOP + 66;
+    const PK_VALUES = [10, 5, 3, 2, 1, 2, 3, 5, 10];
+    const PK_FIRST_DROP = 2.5, PK_SETTLE = 0.45, PK_SHOW = 1.0;
+    const pkBinW = () => (PK_R - PK_L) / PK_BINS;
+    function setupPlinko() {
+      arc.pegs = [];
+      arc.pegRows = [];
+      for (let r = 0; r < PK_ROWS; r++) {
+        const y = PK_PEG_Y0 + r * PK_ROW_GAP, row = [];
+        // simetrik ızgara; duvarla çivi arasında top rahat geçsin (sıkışmasın)
+        const off = r % 2 ? PK_COL_GAP / 2 : 0;
+        for (let k = -6; k <= 6; k++) {
+          const x = W / 2 + k * PK_COL_GAP + off;
+          if (x - PK_L < 34 || PK_R - x < 34) continue;
+          const p = { x, y, flash: 0 }; arc.pegs.push(p); row.push(p);
+        }
+        arc.pegRows.push(row);
+      }
+      countries.forEach((c) => { c.r = PK_BALL; c.inPlay = false; c.bin = -1; c.landT = 0; c.val = null; c.x = -100; c.y = -100; c.vx = c.vy = 0; });
+      arc.round = 0;
+      arc.phase = "wait";
+      arc.phaseT = PK_FIRST_DROP;
+      arc.history = [];   // her tur: elenen ve değeri
+      arc.dangerSurvived = {}; // en düşük kutuya düşüp eşitlik sayesinde kalan
+    }
+    function plinkoDrop() {
+      arc.round++;
+      const live = countries.filter((c) => !c.out);
+      const n = live.length, span = Math.min(PK_R - PK_L - 120, n * 30);
+      shuffleRng(live).forEach((c, i) => {
+        c.inPlay = true; c.bin = -1; c.val = null; c.landT = 0; c.stillT = simTime;
+        c.x = W / 2 + (n > 1 ? (i / (n - 1) - 0.5) * span : 0) + (rng() - 0.5) * 8;
+        c.y = PK_DROP_Y - (i % 2) * 14;
+        c.vx = (rng() - 0.5) * 40; c.vy = 0;
+      });
+      arc.phase = "drop";
+      playSound("power");
+    }
+    function plinkoStep(dt) {
+      const t = simTime;
+      if (arc.phase === "wait" && t >= arc.phaseT && !winner) plinkoDrop();
+      const balls = countries.filter((c) => c.inPlay);
+      const bw = pkBinW();
+      for (const b of balls) {
+        b.vy += PK_G * dt;
+        clampSpeed(b, 0, 900);
+        b.x += b.vx * dt; b.y += b.vy * dt;
+        b.rot += (b.vx / b.r) * dt;
+        // yan duvarlar
+        if (b.x - b.r < PK_L) { b.x = PK_L + b.r; b.vx = Math.abs(b.vx) * 0.6; }
+        if (b.x + b.r > PK_R) { b.x = PK_R - b.r; b.vx = -Math.abs(b.vx) * 0.6; }
+        // çiviler (sadece yakın satırlar)
+        const ri = Math.round((b.y - PK_PEG_Y0) / PK_ROW_GAP);
+        for (let r = Math.max(0, ri - 1); r <= Math.min(PK_ROWS - 1, ri + 1); r++) {
+          for (const p of arc.pegRows[r]) {
+            const dx = b.x - p.x, dy = b.y - p.y, md = b.r + PK_PEG_R;
+            const d2 = dx * dx + dy * dy;
+            if (d2 >= md * md || d2 < 1e-9) continue;
+            const d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
+            b.x = p.x + nx * md; b.y = p.y + ny * md;
+            const vn = b.vx * nx + b.vy * ny;
+            if (vn < 0) {
+              const tx = -ny, ty = nx;
+              const vt = (b.vx * tx + b.vy * ty) * 0.92 + (rng() - 0.5) * 60;
+              b.vx = nx * (-vn * 0.5) + tx * vt;
+              b.vy = ny * (-vn * 0.5) + ty * vt;
+              if (-vn > 120) { p.flash = 1; playMelody(0.06); }
+            }
+          }
+        }
+        // kutu ayraçları ve taban
+        for (let k = 1; k < PK_BINS; k++) raceHitSeg(b, PK_L + k * bw, PK_BIN_TOP, PK_L + k * bw, PK_FLOOR, 2, 0.35, 0.8);
+        if (b.y + b.r > PK_FLOOR) { b.y = PK_FLOOR - b.r; b.vy = -Math.abs(b.vy) * 0.3; b.vx *= 0.8; }
+        // kutuya girdi mi? (bir kez kilitlenir)
+        if (b.bin < 0 && b.y > PK_BIN_TOP + 14) {
+          b.bin = Math.max(0, Math.min(PK_BINS - 1, Math.floor((b.x - PK_L) / bw)));
+          b.val = PK_VALUES[b.bin];
+          b.landT = t;
+          arcText(String(b.val), PK_L + (b.bin + 0.5) * bw, PK_BIN_TOP - 12, b.val <= 1 ? "#f87171" : "#facc15", 18, 0.7);
+          playSound(b.val <= 1 ? "snap" : "power");
+        }
+        if (b.bin >= 0) {
+          const x0 = PK_L + b.bin * bw + 2 + b.r, x1 = PK_L + (b.bin + 1) * bw - 2 - b.r;
+          if (b.x < x0) { b.x = x0; b.vx = Math.abs(b.vx) * 0.3; }
+          if (b.x > x1) { b.x = x1; b.vx = -Math.abs(b.vx) * 0.3; }
+        }
+        // çivi üstünde dengede kalan top (çok nadir): hafif dürt
+        if (b.bin < 0) {
+          if (Math.hypot(b.vx, b.vy) > 40) b.stillT = t;
+          else if (t - b.stillT > 0.8) { b.vx += (rng() < 0.5 ? -1 : 1) * 90; b.stillT = t; arc.nudges++; }
+        }
+      }
+      arcBallBall(balls, 0.4);
+      for (const p of arc.pegs) if (p.flash > 0) p.flash -= dt * 4;
+      // tur sonu
+      if (arc.phase === "drop" && balls.length && balls.every((b) => b.bin >= 0)) {
+        const last = Math.max(...balls.map((b) => b.landT));
+        if (t - last >= PK_SETTLE) {
+          const minV = Math.min(...balls.map((b) => b.val));
+          const low = balls.filter((b) => b.val === minV);
+          const loser = low.reduce((m, b) => (!m || b.landT > m.landT ? b : m), null);
+          for (const b of low) if (b !== loser) arc.dangerSurvived[b.id] = (arc.dangerSurvived[b.id] || 0) + 1;
+          arc.history.push({ id: loser.id, val: minV, tie: low.length > 1 });
+          arcFeed(`☠ ${loser.name} OUT${low.length > 1 ? " · landed last" : ""}`, "#f87171");
+          arcEliminate(loser, "#f87171");
+          loser.inPlay = false;
+          arc.phase = "show";
+          arc.phaseT = t + PK_SHOW;
+        }
+      }
+      if (arc.phase === "show" && t >= arc.phaseT) {
+        for (const c of countries) c.inPlay = false;
+        if (!winner) { arc.phase = "wait"; arc.phaseT = t + 0.15; }
+        else arc.phase = "end";
+      }
+    }
+    function plinkoScore() {
+      let p = Math.max(0, 24 - winnerTime) + Math.max(0, winnerTime - 44) * 1.5;
+      p += arc.nudges * 5;
+      // farklı kutular elesin (hep ortadaki "1" değil): en az bir eleme 2+ puanla olsun
+      if (!arc.history.some((h) => h.val >= 2)) p += 1.5;
+      // kazanan en az bir kez tehlike atlatsın (en düşük kutuya düşüp kurtulsun) → heyecan
+      if (!arc.dangerSurvived[winner.id]) p += 1.5;
+      return p;
+    }
+    function drawPlinkoArena() {
+      const bw = pkBinW();
+      ctx.save();
+      // kutular
+      for (let k = 0; k < PK_BINS; k++) {
+        const v = PK_VALUES[k], x = PK_L + k * bw;
+        const col = v >= 10 ? "#22c55e" : v >= 5 ? "#84cc16" : v >= 3 ? "#eab308" : v >= 2 ? "#f97316" : "#ef4444";
+        const g = ctx.createLinearGradient(0, PK_BIN_TOP, 0, PK_FLOOR);
+        g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, col + "66");
+        ctx.fillStyle = g;
+        ctx.fillRect(x + 2, PK_BIN_TOP, bw - 4, PK_FLOOR - PK_BIN_TOP);
+        ctx.fillStyle = col;
+        ctx.fillRect(x + 2, PK_FLOOR, bw - 4, 22);
+        ctx.font = `900 15px ${UI_FONT}`;
+        ctx.fillStyle = "#0a0a0a"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(v <= 1 ? "☠ " + v : String(v), x + bw / 2, PK_FLOOR + 11.5);
+      }
+      ctx.strokeStyle = "rgba(255,255,255,0.75)"; ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let k = 1; k < PK_BINS; k++) { ctx.moveTo(PK_L + k * bw, PK_BIN_TOP); ctx.lineTo(PK_L + k * bw, PK_FLOOR); }
+      ctx.moveTo(PK_L, PK_DROP_Y - 30); ctx.lineTo(PK_L, PK_FLOOR + 22);
+      ctx.moveTo(PK_R, PK_DROP_Y - 30); ctx.lineTo(PK_R, PK_FLOOR + 22);
+      ctx.stroke();
+      // çiviler
+      for (const p of arc.pegs) {
+        ctx.fillStyle = p.flash > 0 ? "#fde68a" : "#e5e7eb";
+        ctx.shadowColor = p.flash > 0 ? "#facc15" : "rgba(255,255,255,0.6)";
+        ctx.shadowBlur = p.flash > 0 ? 14 : 5;
+        ctx.beginPath(); ctx.arc(p.x, p.y, PK_PEG_R + (p.flash > 0 ? 1.5 * p.flash : 0), 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+      for (const c of countries) if (c.inPlay || (c === winner && arc.phase !== "drop")) drawArcBall(c);
+    }
+    // Üstte tüm ülkeler: elenenler sönük ☠, bu turun değeri bayrağın altında
+    function drawPlinkoBoard() {
+      const n = countries.length, slot = Math.min(58, (W - 36) / n), x0 = W / 2 - (slot * n) / 2, y = 92;
+      ctx.save();
+      roundRectPath(ctx, x0 - 8, y - 26, slot * n + 16, 62, 12);
+      ctx.fillStyle = "rgba(15,15,15,0.72)"; ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.lineWidth = 1; ctx.stroke();
+      countries.forEach((c, i) => {
+        const x = x0 + slot * (i + 0.5);
+        ctx.globalAlpha = c.out ? 0.35 : 1;
+        drawFlag(ctx, c.id, x, y - 4, 13);
+        ctx.strokeStyle = c.color; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(x, y - 4, 14.5, 0, Math.PI * 2); ctx.stroke();
+        ctx.globalAlpha = 1;
+        if (c.out) {
+          ctx.font = `15px ${EMOJI_FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillText("☠️", x, y - 4);
+        }
+        const txt = c.out ? "OUT" : c.val !== null && c.inPlay ? String(c.val) : "·";
+        ctx.font = `800 12px ${UI_FONT}`;
+        ctx.fillStyle = c.out ? "#f87171" : c.val !== null && c.inPlay ? (c.val <= 1 ? "#f87171" : "#facc15") : "#737373";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(txt, x, y + 22);
+      });
+      ctx.restore();
+      if (simTime > INTRO_TIME - 0.2 && !winner && arc.round > 0) {
+        ctx.save();
+        ctx.font = `900 18px ${UI_FONT}`;
+        ctx.fillStyle = "#ffffff"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.shadowColor = "#facc15"; ctx.shadowBlur = 10;
+        ctx.fillText(`ROUND ${arc.round} · LOWEST BIN IS OUT ☠`, W / 2, 158);
+        ctx.restore();
+      }
+    }
+
+    // ---------------- ortak çizim ----------------
+    function drawArcBall(c, ring) {
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.rot || 0);
+      ctx.shadowColor = c.hitFlash > 0.1 ? "#ffffff" : c.color;
+      ctx.shadowBlur = c.hitFlash > 0.1 ? 22 : 12;
+      drawFlag(ctx, c.id, 0, 0, c.r);
+      ctx.restore();
+      ctx.save();
+      ctx.strokeStyle = ring || c.color;
+      ctx.lineWidth = c.r > 20 ? 3 : 2.5;
+      ctx.beginPath(); ctx.arc(c.x, c.y, c.r + 2, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+    function drawArcade() {
+      ctx.save();
+      ctx.fillStyle = "#050507";
+      ctx.fillRect(0, 0, W, H);
+      if (shakeAmount > 0) ctx.translate((Math.random() - 0.5) * shakeAmount, (Math.random() - 0.5) * shakeAmount);
+      if (arc.mode === "weapons") drawWeaponsArena();
+      else if (arc.mode === "escape") drawEscapeArena();
+      else drawPlinkoArena();
+      for (const p of particles) {
+        ctx.globalAlpha = Math.max(0, p.life);
+        ctx.fillStyle = p.color;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      for (const d of arc.deaths || []) {
+        const k = (simTime - d.t) / 1.4;
+        if (k < 0 || k > 1) continue;
+        ctx.save();
+        ctx.globalAlpha = 1 - k;
+        ctx.font = `24px ${EMOJI_FONT}`;
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("☠️", d.x, d.y - 10 - 50 * k);
+        ctx.restore();
+      }
+      for (const tx of arc.texts) {
+        const k = (simTime - tx.t0) / tx.life;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - k * k);
+        ctx.font = `900 ${tx.size}px ${UI_FONT}`;
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.lineWidth = 3.5; ctx.strokeStyle = "rgba(0,0,0,0.85)";
+        ctx.strokeText(tx.text, tx.x, tx.y - 26 * k);
+        ctx.fillStyle = tx.color;
+        ctx.fillText(tx.text, tx.x, tx.y - 26 * k);
+        ctx.restore();
+      }
+      ctx.restore();
+      // mod paneli
+      if (arc.mode === "weapons") drawWeaponsBars();
+      else if (arc.mode === "escape") drawArcStandings(escapeStandings().slice(0, 5), (c) => (c.done ? "OUT ✅" : `RING ${c.lvl + 1}`));
+      else drawPlinkoBoard();
+      drawArcFeed();
+      drawWinnerBanner();
+      drawIntro();
+      drawWinnerExtra();
+      drawOutro();
+      if (hudVisible) drawHud();
+    }
+    function drawArcFeed() {
+      if (winner || simTime < INTRO_TIME) return;
+      const y0 = arc.mode === "escape" ? 212 : arc.mode === "plinko" ? 186 : 140;
+      arc.feed.slice(-1).forEach((f, i) => {
+        const age = simTime - f.t0;
+        if (age > 1.8) return;
+        const alpha = Math.min(1, age / 0.12, (1.8 - age) / 0.35);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.font = `800 15px ${UI_FONT}`;
+        const w = ctx.measureText(f.text).width + 28;
+        roundRectPath(ctx, W / 2 - w / 2, y0 + i * 34, w, 28, 14);
+        ctx.fillStyle = "rgba(10,10,10,0.82)"; ctx.fill();
+        ctx.strokeStyle = f.color; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.fillStyle = "#ffffff"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(f.text, W / 2, y0 + i * 34 + 15);
+        ctx.restore();
+      });
+    }
+    function arcadeScore() {
+      if (arc.mode === "weapons") return weaponsScore();
+      if (arc.mode === "escape") return escapeScore();
+      return plinkoScore();
+    }
+    const ARC_MAX_T = { weapons: 75, escape: 75, plinko: 70 };
+
     function setupSimulation(seed) {
       rng = mulberry32(seed === undefined ? (Math.random() * 4294967296) >>> 0 : seed);
       const lineup = buildLineup();
@@ -2565,6 +3376,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       setupMap();
       setupTerritory();
       if (isRace()) setupRace(); else race = null;
+      if (isArcade()) setupArcade(); else arc = null;
       if (!dryRun) {
         timerDisplay.textContent = "00.0s";
         aliveDisplay.textContent = hudRightText();
@@ -2976,6 +3788,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
     function step(dt) {
       simTime += dt;
       if (isRace() && race) { raceStep(dt); return; }
+      if (arc) { arcStep(dt); return; }
       const t = simTime;
 
       const alive = countries.filter((c) => c.alive);
@@ -3165,6 +3978,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
 
     function draw() {
       if (isRace() && race) { drawRace(); return; }
+      if (arc) { drawArcade(); return; }
       ctx.save();
       ctx.fillStyle = "#000000";
       ctx.fillRect(0, 0, W, H);
@@ -3611,13 +4425,23 @@ If you want to offset all timestamps of a track such that the first one is zero,
       } else if (m === "rivalry" && curMatchInfo && countries.length === 2) {
         rows.push({ size: 20, segs: [{ t: `GAME ${curMatchInfo.game} OF ${RIVAL_GAMES}`, c: "#facc15" }] });
         rows.push(vs(countries[0], countries[1], ` ${curMatchInfo.wins[0]} - ${curMatchInfo.wins[1]} `));
+      } else if (m === "weapons") {
+        rows.push({ size: 34, segs: [{ t: "⚔️ WEAPON DUEL", c: "#facc15", glow: 1 }] });
+        if (countries.length === 2 && countries[0].weapon) rows.push({ size: 26, segs: [{ t: countries[0].name, c: countries[0].color, glow: 1 }, { t: "VS", c: "#ffffff", size: 20 }, { t: countries[1].name, c: countries[1].color, glow: 1 }] });
+        rows.push({ size: 16, segs: [{ t: "every hit makes the weapon stronger", c: "#d4d4d4" }] });
+      } else if (m === "escape") {
+        rows.push({ size: 34, segs: [{ t: "🌀 ESCAPE THE RINGS", c: "#38bdf8", glow: 1 }] });
+        rows.push({ size: 18, segs: [{ t: "FIRST ONE OUT WINS!", c: "#ffffff" }] });
+      } else if (m === "plinko") {
+        rows.push({ size: 34, segs: [{ t: "🎯 PLINKO ELIMINATION", c: "#facc15", glow: 1 }] });
+        rows.push({ size: 17, segs: [{ t: "lowest bin each round is OUT ☠", c: "#ffffff" }] });
       } else if (m === "empires") rows.push({ size: 36, segs: [{ t: "EMPIRE BATTLE 🏛️", c: "#facc15", glow: 1 }] });
       else if (m === "territory") {
         rows.push({ size: 36, segs: [{ t: "TERRITORY WAR 🎨", c: "#4ade80", glow: 1 }] });
         rows.push({ size: 18, segs: [{ t: "most land in 30 seconds wins", c: "#d4d4d4" }] });
       } else rows.push({ size: 42, segs: [{ t: "WHO WINS?", c: "#ffffff", glow: 1 }] });
-      if (settings.superpowers && m !== "territory" && m !== "race") rows.push({ size: 15, segs: [{ t: "⚡ SUPERPOWERS ON", c: "#facc15" }] });
-      if (MAPS[settings.map].tag && m !== "race") rows.push({ size: 15, segs: [{ t: MAPS[settings.map].tag, c: "#a3a3a3" }] });
+      if (settings.superpowers && m !== "territory" && m !== "race" && !isArcade(m)) rows.push({ size: 15, segs: [{ t: "⚡ SUPERPOWERS ON", c: "#facc15" }] });
+      if (MAPS[settings.map].tag && m !== "race" && !isArcade(m)) rows.push({ size: 15, segs: [{ t: MAPS[settings.map].tag, c: "#a3a3a3" }] });
       return { rows, font };
     }
     function drawIntro() {
@@ -3686,6 +4510,15 @@ If you want to offset all timestamps of a track such that the first one is zero,
         if (winner.id === home) return curMatchInfo.count === 0 ? "🔥 THE STREAK BEGINS!" : `🔥 ${curMatchInfo.count + 1} WINS IN A ROW!`;
         return curMatchInfo.count > 0 ? `💔 STREAK ENDED AT ${curMatchInfo.count}` : `💔 ${nameOf(home)} LOST`;
       }
+      if (m === "weapons" && winner.weapon) {
+        const T = WEAPONS[winner.weapon.type];
+        return `${T.emoji} ${T.label} · ${T.stat(winner.weapon)} · ${Math.ceil(winner.hp)} HP LEFT`;
+      }
+      if (m === "escape" && arc && arc.order) {
+        const st = escapeStandings().filter((c) => c !== winner);
+        return st[0] ? `🥈 ${st[0].name} (ring ${Math.min(ESC_RINGS, st[0].lvl + 1)})` : "🌀 FIRST ONE OUT!";
+      }
+      if (m === "plinko" && arc) return `🎯 SURVIVED ${arc.round} ROUNDS${arc.dangerSurvived[winner.id] ? " · CLOSE CALL! 😮‍💨" : ""}`;
       if (m === "onevsn") return winner.team === "A" ? `🔥 1 VS ${countries.length - 1} — WHAT A COMEBACK!` : "";
       if (m === "territory") {
         const i = countries.indexOf(winner);
@@ -3759,7 +4592,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       ctx.scale(back2, back2);
       ctx.globalAlpha = Math.min(1, k2 * 1.5);
       ctx.font = "800 19px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
-      const cmt = isRace() ? "💬 Comment who should race next!" : COMMENT_TEXT;
+      const cmt = isRace() || (arc && arc.mode !== "weapons") ? "💬 Comment your country — it plays next!" : COMMENT_TEXT;
       const w2 = ctx.measureText(cmt).width + 40;
       const h2 = 44;
       roundRectPath(ctx, -w2 / 2, -h2 / 2, w2, h2, h2 / 2);
@@ -3817,7 +4650,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
         ctx.fillText(`🔥 ${ALL_BY_ID[settings.streak.home].name} UNDEFEATED · ${curMatchInfo.count} ${curMatchInfo.count === 1 ? "WIN" : "WINS"}`, CENTER_X, 70);
         ctx.restore();
       }
-      if (settings.superpowers && !winner && !isRace()) { drawAnnounces(); drawLegend(); }
+      if (settings.superpowers && !winner && !isRace() && !arc) { drawAnnounces(); drawLegend(); }
     }
 
     function drawTerritoryBar() {
@@ -3947,6 +4780,20 @@ If you want to offset all timestamps of a track such that the first one is zero,
         dryRun = false;
         return result;
       }
+      if (arc) {
+        // Arcade modları: zorunlu kazanan elenirse hemen bırak; sonra moda özel heyecan puanı
+        const maxT = ARC_MAX_T[arc.mode] || 70;
+        while (simTime < maxT) {
+          step(PHYS_DT);
+          if (force && force.id && countries.some((c) => c.id === force.id && c.out)) { dryRun = false; return Infinity; }
+          if (winner) break;
+        }
+        if (!winner || (force && force.id && winner.id !== force.id)) { dryRun = false; return Infinity; }
+        result = arcadeScore();
+        scoredEnd = winnerTime;
+        dryRun = false;
+        return result;
+      }
       if (isRace()) {
         // Yarış: zorunlu kazanan + 32-46 sn + lider değişimi + yakın bitiş + kazanan baştan kaçmasın
         while (simTime < 90) {
@@ -4053,6 +4900,13 @@ If you want to offset all timestamps of a track such that the first one is zero,
     const raceMapSel = $("raceMapSel");
     fillSelect(raceMapSel, Object.entries(RACE_MAPS).map(([k, v]) => [k, "🗺️ " + v.label]));
     raceMapSel.addEventListener("change", () => { settings.raceMap = raceMapSel.value; changed(); });
+    const arcCountSel = $("arcCountSel");
+    arcCountSel.addEventListener("change", () => {
+      settings[settings.mode + "Count"] = +arcCountSel.value;
+      const k = picksKey();
+      settings[k] = settings[k].slice(0, maxPicks());
+      changed();
+    });
     const raceCountSel = $("raceCountSel");
     raceCountSel.addEventListener("change", () => {
       settings.raceCount = +raceCountSel.value;
@@ -4096,8 +4950,8 @@ If you want to offset all timestamps of a track such that the first one is zero,
     const nice = (n) => (n.length <= 3 ? n : n.split(" ").map((w) => w.charAt(0) + w.slice(1).toLowerCase().replace(/\u0307/g, "")).join(" "));
     function overlayTitleText() {
       const T = { race: "COUNTRY RACE 🏁", streak: "UNDEFEATED STREAK 🔥", onevsn: "1 VS N", classic: "COUNTRY BATTLE", teams: "TEAM BATTLE", data: "REAL DATA BATTLE", tournament: "COUNTRY WORLD CUP",
-        rivalry: "RIVALRY SERIES", empires: "EMPIRE BATTLE", territory: "TERRITORY WAR" }[settings.mode];
-      return (settings.superpowers && settings.mode !== "territory" && settings.mode !== "race" ? "⚡ " : "") + T;
+        rivalry: "RIVALRY SERIES", empires: "EMPIRE BATTLE", territory: "TERRITORY WAR", weapons: "WEAPON DUEL ⚔️", escape: "ESCAPE THE RINGS 🌀", plinko: "PLINKO ELIMINATION 🎯" }[settings.mode];
+      return (settings.superpowers && settings.mode !== "territory" && settings.mode !== "race" && !isArcade() ? "⚡ " : "") + T;
     }
     function lineupText() {
       const m = settings.mode;
@@ -4133,6 +4987,9 @@ If you want to offset all timestamps of a track such that the first one is zero,
       if (m === "data") txt = `${STATS[settings.stat].label.charAt(0) + STATS[settings.stat].label.slice(1).toLowerCase()} decides the lines<br />` + txt;
       if (m === "territory") txt += "<br />Most land in 30 seconds wins";
       else if (m === "race") txt += "<br />First across the finish line wins";
+      else if (m === "weapons") txt += "<br />Spinning weapons · every hit makes them stronger";
+      else if (m === "escape") txt += "<br />First one out of the last ring wins";
+      else if (m === "plinko") txt += "<br />Lowest bin each round is out";
       else if (m !== "data") txt += "<br />Last one standing wins";
       return txt;
     }
@@ -4151,6 +5008,9 @@ If you want to offset all timestamps of a track such that the first one is zero,
       if (m === "race") return raceMap().hard
         ? "Hardcore: lava bridges, lava Plinko bins and trapdoors — touch the lava and you're out. The track is different every race."
         : "Marble race with plain physics — the track is different every race. The Winner switch picks a pre-simulated race.";
+      if (m === "weapons") return "Box arena with gravity. Weapons: sword (+damage per hit), spear (+reach), daggers (+spin speed), hammer (+damage, +speed). Weapons that clash parry and reverse.";
+      if (m === "escape") return "Six rotating rings with one gap each. Balls can fall back through gaps. Each bounce plays the next note of the melody.";
+      if (m === "plinko") return "Every round each country drops one ball. Lowest bin is eliminated; on a tie the ball that landed last is out.";
       if (m === "onevsn") return "Fair fight rule: the lone country gains extra lines from every wall bounce and the opponents start with fewer lines. Touch still always breaks lines.";
       if (m === "rivalry") return `Game ${Math.min(settings.rival.games.length + 1, RIVAL_GAMES)} / ${RIVAL_GAMES} · all 5 games are played, most wins takes the series. Export Video records each game.`;
       if (m === "data") return `Source: ${STATS[settings.stat].source}. Only countries with data can play.`;
@@ -4187,8 +5047,12 @@ If you want to offset all timestamps of a track such that the first one is zero,
       rivalForceSel.value = settings.rivalForce;
       raceCountSel.value = String(totalBalls());
       raceMapSel.value = RACE_MAPS[settings.raceMap] ? settings.raceMap : "mixed";
-      mapSel.style.display = m === "race" ? "none" : "";
-      powersToggle.closest("label").style.display = m === "race" ? "none" : "";
+      mapSel.style.display = m === "race" || isArcade(m) ? "none" : "";
+      powersToggle.closest("label").style.display = m === "race" || isArcade(m) ? "none" : "";
+      if (isArcade(m)) {
+        fillSelect(arcCountSel, ARC_COUNTS[m].map((k) => [String(k), m === "weapons" ? (k === 2 ? "1 vs 1 duel" : `${k} fighters`) : `${k} countries`]));
+        arcCountSel.value = String(arcCount());
+      }
       rivalPresetSel.value = RIVAL_PRESETS.some(([a, b]) => a === settings.rival.a && b === settings.rival.b) ? `${settings.rival.a}-${settings.rival.b}` : "";
       // seri
       const S = settings.streak;
@@ -4462,11 +5326,11 @@ If you want to offset all timestamps of a track such that the first one is zero,
       for (const c of list) f += FLAG_TEXT[c.id] ? ` ${flagEmoji(c.id)} ` : flagEmoji(c.id);
       return f.replace(/\s+/g, " ").trim();
     }
-    const MODE_TAGS = { classic: "", teams: "", data: "#data", tournament: "#tournament", rivalry: "#rivalry", empires: "#empires #history", territory: "#territory", streak: "#undefeated", onevsn: "#underdog", race: "#marblerace #race" };
+    const MODE_TAGS = { classic: "", teams: "", data: "#data", tournament: "#tournament", rivalry: "#rivalry", empires: "#empires #history", territory: "#territory", streak: "#undefeated", onevsn: "#underdog", race: "#marblerace #race", weapons: "#weaponballs #battle", escape: "#escape #satisfying", plinko: "#plinko #satisfying" };
     function buildTitle(lineup) {
       const m = settings.mode;
-      const sp = settings.superpowers && m !== "territory" && m !== "race";
-      const mapTag = MAPS[settings.map].tag && m !== "race" ? ` [${MAPS[settings.map].label}]` : "";
+      const sp = settings.superpowers && m !== "territory" && m !== "race" && !isArcade(m);
+      const mapTag = MAPS[settings.map].tag && m !== "race" && !isArcade(m) ? ` [${MAPS[settings.map].label}]` : "";
       const extra = [MODE_TAGS[m], sp ? "#superpowers" : ""].filter(Boolean).join(" ");
       const tail = `${TITLE_SUFFIX}${extra ? " " + extra : ""}`;
       const name = (id) => { const n = (ALL_BY_ID[id] || {}).name || id; return n.length <= 3 ? n : n.split(" ").map((w) => w.charAt(0) + w.slice(1).toLowerCase().replace(/\u0307/g, "")).join(" "); };
@@ -4509,6 +5373,13 @@ If you want to offset all timestamps of a track such that the first one is zero,
         const rt = RM.hard ? " #hardcore" : "";
         return `Country Marble Race 🏁${mt} — ${TITLE_PREFIX} ${flagsText(lineup)} ${tail}${rt}`;
       }
+      if (m === "weapons") {
+        const W2 = (c) => { const k = countries.find((x) => x.id === c.id); return k && k.weapon ? " " + WEAPONS[k.weapon.type].emoji : ""; };
+        if (lineup.length === 2) return `${name(lineup[0].id)}${W2(lineup[0])} vs ${name(lineup[1].id)}${W2(lineup[1])} — Weapon Duel ⚔️ ${ask} ${flagsText([lineup[0]])} 🆚 ${flagsText([lineup[1]])} ${tail}${duoTags}`;
+        return `Weapon Ball Battle ⚔️ ${lineup.length} countries — ${TITLE_PREFIX} ${flagsText(lineup)} ${tail}`;
+      }
+      if (m === "escape") return `Escape the Rings 🌀 First one out wins! ${flagsText(lineup)} ${tail}`;
+      if (m === "plinko") return `Plinko Elimination 🎯 Lowest bin is OUT — ${TITLE_PREFIX} ${flagsText(lineup)} ${tail}`;
       if (m === "territory") return `Territory War 🎨${mapTag} Who grabs the most land? ${flagsText(lineup)} ${tail}`;
       return `${TITLE_PREFIX}${sp ? " ⚡" : ""}${mapTag} ${flagsText(lineup)} ${tail}`;
     }
@@ -4528,6 +5399,9 @@ If you want to offset all timestamps of a track such that the first one is zero,
       if (m === "race") d += raceMap().hard
         ? "\r\n\r\nHardcore marble race: touch the lava and you're out. First country across the finish line wins. Comment your country and it races next!"
         : "\r\n\r\nMarble race: the first country across the finish line wins. Comment your country and it races next!";
+      if (m === "weapons") d += "\r\n\r\nWeapon ball duel: every hit makes the weapon stronger — sword gains damage, spear gains reach, daggers spin faster, hammer hits harder. Comment which countries should fight next!";
+      if (m === "escape") d += "\r\n\r\nEscape the rings: every ball bounces through rotating rings — the first country to break out of the last ring wins. Comment your country and it plays next!";
+      if (m === "plinko") d += "\r\n\r\nPlinko elimination: every round each country drops a ball — the lowest bin is out (tie: the last one to land). Comment your country and it plays next!";
       if (m === "onevsn") d += `\r\n\r\nOne country vs ${countries.length - 1}. Comment who should face the whole world next!`;
       return d;
     }
@@ -4809,7 +5683,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
         muxer.finalize();
         const blob = new Blob([target.buffer], { type: "video/mp4" });
         const who = winner ? winner.id + "-wins" : "match";
-        const mapPart = isRace() ? (settings.raceMap && settings.raceMap !== "mixed" ? "-" + settings.raceMap : "") : settings.map !== "normal" ? "-" + settings.map : "";
+        const mapPart = isArcade() ? "" : isRace() ? (settings.raceMap && settings.raceMap !== "mixed" ? "-" + settings.raceMap : "") : settings.map !== "normal" ? "-" + settings.map : "";
         const base = `${settings.mode}${mapPart}_${who}_${timestampName()}`;
         const infoBlobAuto = new Blob(["\ufeff" + infoTextPre], { type: "text/plain;charset=utf-8" });
         (async () => {

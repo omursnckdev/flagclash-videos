@@ -118,6 +118,10 @@ async def export(studio, out, cfg_builder, timeout_s):
             winner: winner ? winner.name : null,
             lineup: countries.map(c => c.name)
         })""")
+        # Etiketler için: başlıktaki bayraklardan ülke adları (export sonrası kadro sıfırlanır)
+        flag_names = await page.evaluate("() => [...POOL, ...EMPIRES].map(c => [flagEmoji(c.id), c.name]).filter(x => x[0])")
+        t = info.get("title") or ""
+        info["lineup"] = [n for f, n in flag_names if f and f in t]
         await browser.close()
         return cfg, info, saved, errors
 

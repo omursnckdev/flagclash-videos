@@ -19,6 +19,9 @@ def pick(rnd, weights):
     return rnd.choices(keys, weights=[weights[k] for k in keys])[0]
 
 
+SUPERPOWER_CHANCE = 0.66  # yarış dışındaki modlarda süper güç açık olma olasılığı
+
+
 def build_config(rnd, forced, pool_ids, presets):
     """Rastgele mod/harita/kazanan ayarları (Studio'nun settings nesnesine yazılır)."""
     if forced:
@@ -40,19 +43,21 @@ def build_config(rnd, forced, pool_ids, presets):
                       "count": pick(rnd, {3: 30, 4: 35, 5: 35}),
                       "force": "hero" if forced else pick(rnd, {"random": 60, "rest": 25, "hero": 15})}
     elif mode == "classic":
-        cfg.update(superpowers=rnd.random() < 0.5, map=battle_map, includeHome=home_on, homeWins=forced)
+        cfg.update(map=battle_map, includeHome=home_on, homeWins=forced)
     elif mode == "teams":
         cfg.update(preset=rnd.choice([p for p in presets if p != "custom"]),
                    perTeam=pick(rnd, {3: 35, 4: 40, 5: 25}),
                    force=pick(rnd, {"random": 60, "A": 20, "B": 20}),
-                   superpowers=rnd.random() < 0.4, map=battle_map,
+                   map=battle_map,
                    customA=[], customB=[])
     elif mode == "empires":
-        cfg.update(includeHome=home_on, homeWins=forced, superpowers=rnd.random() < 0.3, map=battle_map)
+        cfg.update(includeHome=home_on, homeWins=forced, map=battle_map)
     elif mode == "data":
         cfg.update(stat=rnd.choice(["military", "population", "gdp", "olympics"]), includeHome=home_on, homeWins=forced)
     elif mode == "territory":
-        cfg.update(superpowers=rnd.random() < 0.4, includeHome=home_on, homeWins=forced)
+        cfg.update(includeHome=home_on, homeWins=forced)
+    if mode != "race":  # Studio'da yarış modunda süper güç yok
+        cfg["superpowers"] = rnd.random() < SUPERPOWER_CHANCE
     return cfg
 
 

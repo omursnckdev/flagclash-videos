@@ -11,7 +11,12 @@ Kullanım:
 import argparse, asyncio, json, os, random, shutil, subprocess, sys, time
 from pathlib import Path
 
-HOME_SHARE = 1 / 3  # Türkiye / Osmanlı'nın kazanmaya zorlandığı videoların oranı
+HOME_SHARE = 1 / 5  # Türkiye / Osmanlı'nın kazanmaya zorlandığı videoların oranı
+# İzleyicisi çok olan ülkeler ara sıra kazansın (kanal izlenmeleri, Aralık 2026: Endonezya en büyük yabancı kitle)
+FAV_SHARE = 0.15
+FAV_WEIGHTS = {"ID": 30, "BR": 12, "VN": 12, "MX": 10, "DE": 10, "AZ": 10, "IN": 8, "MY": 8}
+# Ülke kazandırılabilen modlar (imparatorluk: ülke yok, data: her ülkenin verisi yok, teams: takım kazanır)
+FAV_MODES = ["race", "weapons", "escape", "plinko", "buckets", "classic", "territory", "onevsn"]
 
 
 def pick(rnd, weights):
@@ -27,17 +32,18 @@ ALL_MODES = ["race", "weapons", "escape", "plinko", "buckets", "onevsn", "classi
 FORCED_MODES = [m for m in ALL_MODES if m != "teams"]
 
 
-def build_config(rnd, forced, pool_ids, presets, force_mode=None):
+def build_config(rnd, forced, pool_ids, presets, force_mode=None, fav=None):
     """Rastgele mod/harita/kazanan ayarları (Studio'nun settings nesnesine yazılır)."""
     # Test dönemi (13–27 Aralık 2026): tüm modlar eşit pay. Sonra izlenmelere göre yeniden ağırlıklandır.
     # (teams modunda Türkiye kazandırılamaz, o yüzden "Türkiye kazanır" videolarında yok)
-    mode = rnd.choice(FORCED_MODES if forced else ALL_MODES)
+    mode = rnd.choice(FAV_MODES if fav else FORCED_MODES if forced else ALL_MODES)
     if force_mode:  # test için: --mode ile belirli bir mod
         mode = force_mode
     battle_map = pick(rnd, {"normal": 40, "shrink": 15, "blackhole": 15, "spinners": 15, "portals": 15})
     cfg = {"mode": mode, "map": "normal", "superpowers": False, "picks": [], "empirePicks": [],
            "includeHome": True, "homeWins": False}
     home_on = forced or rnd.random() < 0.6
+    cfg["favWins"] = None
     if mode == "race":
         cfg.update(raceMap=pick(rnd, {"mixed": 15, "plinko": 15, "pinball": 20, "hardcore": 30, "lava": 20}),
                    raceCount=pick(rnd, {8: 35, 10: 40, 12: 25}),
@@ -65,6 +71,12 @@ def build_config(rnd, forced, pool_ids, presets, force_mode=None):
     elif mode in ARCADE_COUNTS:
         cfg.update(includeHome=home_on, homeWins=forced)
         cfg[mode + "Count"] = pick(rnd, ARCADE_COUNTS[mode])
+    if fav:  # izleyici ülkesi kazanır: seçimlere eklenir, Türkiye kazanmaya zorlanmaz
+        cfg["favWins"] = fav  # (onevsn'de Studio bunu yok sayar; kahraman zaten kazanır)
+        if mode == "onevsn":
+            cfg["ovn"].update(hero=fav, force="hero")
+        else:
+            cfg.update(picks=[fav], homeWins=False)
     if mode != "race" and mode not in ARCADE_COUNTS:  # yarış ve arcade modlarında süper güç yok
         cfg["superpowers"] = rnd.random() < SUPERPOWER_CHANCE
     return cfg
@@ -83,6 +95,7 @@ def describe(cfg, forced):
     if cfg.get("superpowers"): parts.append("superpowers")
     if cfg.get("map", "normal") != "normal" and m != "race": parts.append(cfg["map"])
     if forced: parts.append("Ottoman wins" if m == "empires" else "Türkiye wins")
+    if cfg.get("favWins"): parts.append(f"{cfg['favWins']} wins (audience country)")
     return " · ".join(parts)
 
 
@@ -193,13 +206,19 @@ def main():
     ap.add_argument("--force-home", choices=["auto", "yes", "no"], default="auto")
     ap.add_argument("--timeout", type=int, default=900)
     ap.add_argument("--mode", default=None, help="test için belirli mod (ör. weapons, escape, plinko)")
+    ap.add_argument("--fav", default=None, help="test için: bu ülke kazanır (ör. ID)")
     a = ap.parse_args()
     seed = a.seed if a.seed is not None else int(time.time())
     rnd = random.Random(seed)
-    forced = {"yes": True, "no": False}.get(a.force_home, rnd.random() < HOME_SHARE)
+    roll = rnd.random()
+    forced = {"yes": True, "no": False}.get(a.force_home, roll < HOME_SHARE)
+    fav = a.fav
+    if fav is None and a.force_home == "auto" and HOME_SHARE <= roll < HOME_SHARE + FAV_SHARE:
+        fav = pick(rnd, FAV_WEIGHTS)
+    if fav: forced = False
     out = Path(a.out)
     t0 = time.time()
-    cfg, info, saved, errors = asyncio.run(export(a.studio, out, lambda pool, presets: build_config(rnd, forced, pool, presets, a.mode), a.timeout))
+    cfg, info, saved, errors = asyncio.run(export(a.studio, out, lambda pool, presets: build_config(rnd, forced, pool, presets, a.mode, fav), a.timeout))
     result = {"ok": False, "seed": seed, "forced_home": forced, "config": cfg, "summary": describe(cfg, forced),
               "page_errors": errors, "message": info.get("msg")}
     mp4s = [p for p in saved if p.suffix == ".mp4"]

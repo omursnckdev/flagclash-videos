@@ -1596,7 +1596,8 @@ If you want to offset all timestamps of a track such that the first one is zero,
       streak: { home: "TR", count: 0, best: 0, next: null, history: [] }, streakForce: "home",
       raceCount: 8, raceMap: "mixed",
       weaponsCount: 2, escapeCount: 6, plinkoCount: 7, bucketsCount: 6,
-      ovn: { hero: "TR", group: "nato", count: 5, force: "hero" }
+      ovn: { hero: "TR", group: "nato", count: 5, force: "hero" },
+      favWins: null // izleyicisi çok olan bir ülkeyi kazandır (otomatik üretici ayarlar; seçimlerde olmalı)
     };
     let curTeams = PRESETS.nato_brics; // şu anki maçın takımları
     let curMatchInfo = null;           // turnuva/seri maçı bilgisi (başlık ve ekran yazıları için)
@@ -1699,6 +1700,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
         if (settings.homeWins && cm && (cm.a === "TR" || cm.b === "TR")) return { id: "TR" };
         return null;
       }
+      if (settings.favWins && activePicks().includes(settings.favWins)) return { id: settings.favWins };
       if (settings.includeHome && settings.homeWins) return { id: homeId() };
       return null;
     }

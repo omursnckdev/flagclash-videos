@@ -21,18 +21,17 @@ def pick(rnd, weights):
 
 SUPERPOWER_CHANCE = 0.66  # yarış dışındaki modlarda süper güç açık olma olasılığı
 # Arcade modları: silahlı top düellosu, çemberden kaçış, plinko eleme → kaç ülke (ağırlık)
-ARCADE_COUNTS = {"weapons": {2: 60, 3: 15, 4: 25}, "escape": {5: 20, 6: 45, 8: 35}, "plinko": {6: 40, 7: 40, 8: 20}}
+ARCADE_COUNTS = {"weapons": {2: 60, 3: 15, 4: 25}, "escape": {5: 20, 6: 45, 8: 35}, "plinko": {6: 40, 7: 40, 8: 20},
+                 "buckets": {5: 30, 6: 45, 7: 25}}
+ALL_MODES = ["race", "weapons", "escape", "plinko", "buckets", "onevsn", "classic", "teams", "empires", "data", "territory"]
+FORCED_MODES = [m for m in ALL_MODES if m != "teams"]
 
 
 def build_config(rnd, forced, pool_ids, presets, force_mode=None):
     """Rastgele mod/harita/kazanan ayarları (Studio'nun settings nesnesine yazılır)."""
-    # Marble race payı sabit (zorunlu 35, serbest 30); yeni arcade modları diğerlerinden pay aldı
-    if forced:
-        mode = pick(rnd, {"race": 35, "weapons": 12, "escape": 8, "plinko": 8,
-                          "onevsn": 15, "classic": 8, "empires": 8, "data": 4, "territory": 2})
-    else:
-        mode = pick(rnd, {"race": 30, "weapons": 12, "escape": 10, "plinko": 10,
-                          "onevsn": 9, "classic": 7, "teams": 9, "empires": 6, "data": 4, "territory": 3})
+    # Test dönemi (13–27 Aralık 2026): tüm modlar eşit pay. Sonra izlenmelere göre yeniden ağırlıklandır.
+    # (teams modunda Türkiye kazandırılamaz, o yüzden "Türkiye kazanır" videolarında yok)
+    mode = rnd.choice(FORCED_MODES if forced else ALL_MODES)
     if force_mode:  # test için: --mode ile belirli bir mod
         mode = force_mode
     battle_map = pick(rnd, {"normal": 40, "shrink": 15, "blackhole": 15, "spinners": 15, "portals": 15})
@@ -172,7 +171,8 @@ def make_tags(title, info, cfg):
              "territory": ["territory war"], "classic": ["country battle"],
              "weapons": ["weapon balls", "ball battle", "sword vs spear"],
              "escape": ["escape the circle", "bouncing balls", "satisfying"],
-             "plinko": ["plinko", "galton board", "satisfying"]}.get(m, [])
+             "plinko": ["plinko", "galton board", "satisfying"],
+             "buckets": ["plinko", "galton board", "satisfying", "bucket race"]}.get(m, [])
     if cfg.get("superpowers"): tags.append("superpowers")
     for n in info.get("lineup") or []:
         tags.append(n.lower().replace("\u0307", ""))

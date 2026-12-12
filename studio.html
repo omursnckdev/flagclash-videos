@@ -3230,10 +3230,10 @@ If you want to offset all timestamps of a track such that the first one is zero,
     }
 
     // ---------------- 4) ÜLKE KOVALARI (plinko dökülmesi) ----------------
-    // Üstte gidip gelen bir oluk yüzlerce top döker; toplar çivilerden sekip ülkelerin kovalarına düşer.
+    // Gökten sağanak: rastgele yerlerde top bulutları patlar, toplar birbirine çarparak çivilerden sekip kovalara düşer.
     // Tüm toplar bitince en çok top toplayan ülke kazanır. Üstte canlı sıralama (çubuk yarışı).
     const BK_L = 30, BK_R = W - 30, BK_SPOUT_Y = 262, BK_PEG_Y0 = 312, BK_ROWS = 8, BK_ROW_GAP = 30, BK_COL_GAP = 40, BK_PEG_R = 4;
-    const BK_BALL = 5, BK_G = 1000, BK_TOTAL = 180, BK_START = 2.4, BK_EVERY = 0.13;
+    const BK_BALL = 5, BK_G = 1000, BK_TOTAL = 380, BK_START = 2.3, BK_EVERY = 0.42;
     const BK_BIN_TOP = BK_PEG_Y0 + (BK_ROWS - 1) * BK_ROW_GAP + 30, BK_FLOOR = 682;
     function setupBuckets() {
       arc.pegs = []; arc.pegRows = [];
@@ -3242,7 +3242,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
         const off = r % 2 ? BK_COL_GAP / 2 : 0;
         for (let k = -7; k <= 7; k++) {
           const x = W / 2 + k * BK_COL_GAP + off;
-          if (x - BK_L < 22 || BK_R - x < 22) continue;
+          if (x - BK_L < 16 || BK_R - x < 16) continue; // duvar dibinde boş şerit kalmasın (kenar kovalar kayırılmasın)
           const p = { x, y, flash: 0 }; arc.pegs.push(p); row.push(p);
         }
         arc.pegRows.push(row);
@@ -3256,21 +3256,52 @@ If you want to offset all timestamps of a track such that the first one is zero,
       arc.balls = [];
       arc.spawned = 0;
       arc.nextSpawn = BK_START;
-      // oluk: iki sinüsün toplamı → öngörülemez ama yumuşak gidip gelme
-      arc.sp = { a1: 0.6 + rng() * 0.6, w1: 0.7 + rng() * 0.6, p1: rng() * 6.28, a2: 0.25 + rng() * 0.3, w2: 1.9 + rng() * 1.4, p2: rng() * 6.28 };
+      arc.flashes = [];
       arc.lastLeadChangeT = 0;
     }
-    function bucketsSpoutX(t) {
-      const s = arc.sp, half = (BK_R - BK_L) / 2 - 30;
-      const u = s.a1 * Math.sin(s.w1 * t + s.p1) + s.a2 * Math.sin(s.w2 * t + s.p2);
-      return W / 2 + Math.max(-1, Math.min(1, u)) * half;
+    // Uçuştaki toplar birbirine çarpsın (kaos): ızgara ile sadece komşu hücreler denetlenir
+    function bucketsCollide(list) {
+      const cell = 12, grid = new Map();
+      for (let i = 0; i < list.length; i++) {
+        const b = list[i], k = Math.floor(b.x / cell) * 1000 + Math.floor(b.y / cell);
+        let a = grid.get(k); if (!a) grid.set(k, (a = [])); a.push(i);
+      }
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i], cx = Math.floor(a.x / cell), cy = Math.floor(a.y / cell);
+        for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) {
+          const cellList = grid.get(gx * 1000 + gy); if (!cellList) continue;
+          for (const j of cellList) {
+            if (j <= i) continue;
+            const b = list[j], dx = b.x - a.x, dy = b.y - a.y, md = a.r + b.r, d2 = dx * dx + dy * dy;
+            if (d2 >= md * md || d2 < 1e-9) continue;
+            const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, push = (md - d) / 2;
+            a.x -= nx * push; a.y -= ny * push; b.x += nx * push; b.y += ny * push;
+            const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+            if (vn < 0) { const k2 = -(1 + 0.6) * vn / 2; a.vx -= k2 * nx; a.vy -= k2 * ny; b.vx += k2 * nx; b.vy += k2 * ny; }
+          }
+        }
+      }
     }
     function bucketsStep(dt) {
       const t = simTime;
+      // Sağanak: her ~0,4 sn'de rastgele bir yerde 1-3 bulut patlar, her biri 2-6 top yağdırır
       while (arc.spawned < BK_TOTAL && t >= arc.nextSpawn) {
-        arc.balls.push({ x: bucketsSpoutX(t) + (rng() - 0.5) * 6, y: BK_SPOUT_Y + 8, vx: (rng() - 0.5) * 50, vy: 40, r: BK_BALL, bin: -1, settled: false, stillT: t });
-        arc.spawned++;
-        arc.nextSpawn += BK_EVERY;
+        const clouds = 1 + Math.floor(rng() * 3);
+        for (let q = 0; q < clouds && arc.spawned < BK_TOTAL; q++) {
+          const spread = 25 + rng() * 70, m = BK_BALL + spread * 0.6;
+          const cx = BK_L + m + rng() * (BK_R - BK_L - 2 * m);
+          const k = 2 + Math.floor(rng() * 5);
+          for (let i = 0; i < k && arc.spawned < BK_TOTAL; i++) {
+            // duvarın dışına düşen top içeri yansıtılır (duvara yığılıp kenar kovaları kayırmasın)
+            let x = cx + (rng() + rng() - 1) * spread;
+            if (x < BK_L + BK_BALL) x = 2 * (BK_L + BK_BALL) - x;
+            if (x > BK_R - BK_BALL) x = 2 * (BK_R - BK_BALL) - x;
+            arc.balls.push({ x, y: BK_SPOUT_Y - 30 + rng() * 26, vx: (rng() - 0.5) * 120, vy: 60 + rng() * 140, r: BK_BALL, bin: -1, settled: false, stillT: t, born: t });
+            arc.spawned++;
+          }
+          if (!dryRun) arc.flashes.push({ x: cx, t0: t });
+        }
+        arc.nextSpawn += BK_EVERY * (0.6 + rng() * 0.8);
       }
       const n = countries.length;
       for (const b of arc.balls) {
@@ -3321,7 +3352,9 @@ If you want to offset all timestamps of a track such that the first one is zero,
           playMelody(0.085);
         }
       }
+      bucketsCollide(arc.balls.filter((b) => b.bin < 0));
       for (const p of arc.pegs) if (p.flash > 0) p.flash -= dt * 5;
+      if (arc.flashes.length && t - arc.flashes[0].t0 > 0.5) arc.flashes.shift();
       // lider
       const top = countries.reduce((m, c) => (!m || c.count > m.count ? c : m), null);
       const tie = countries.filter((c) => c.count === top.count).length > 1;
@@ -3386,17 +3419,19 @@ If you want to offset all timestamps of a track such that the first one is zero,
       ctx.shadowBlur = 0;
       // toplar: düşerken beyaz, kovaya girince ülkenin rengi
       for (const b of arc.balls) {
+        ctx.globalAlpha = Math.min(1, (simTime - b.born) / 0.15 + 0.2);
         ctx.fillStyle = b.bin >= 0 ? countries[b.bin].color : "#ffffff";
         ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
       }
-      // oluk
-      if (arc.spawned < BK_TOTAL && simTime > 1.2) {
-        const sx = bucketsSpoutX(simTime);
-        ctx.fillStyle = "#facc15";
-        ctx.shadowColor = "#facc15"; ctx.shadowBlur = 14;
-        ctx.beginPath();
-        ctx.moveTo(sx - 22, BK_SPOUT_Y - 18); ctx.lineTo(sx + 22, BK_SPOUT_Y - 18); ctx.lineTo(sx + 7, BK_SPOUT_Y + 2); ctx.lineTo(sx - 7, BK_SPOUT_Y + 2);
-        ctx.closePath(); ctx.fill();
+      ctx.globalAlpha = 1;
+      // bulut patlamaları (topların doğduğu yer parlar)
+      for (const f of arc.flashes) {
+        const k = (simTime - f.t0) / 0.5;
+        if (k < 0 || k > 1) continue;
+        const g = ctx.createRadialGradient(f.x, BK_SPOUT_Y - 18, 2, f.x, BK_SPOUT_Y - 18, 60);
+        g.addColorStop(0, `rgba(250, 204, 21, ${0.5 * (1 - k)})`); g.addColorStop(1, "rgba(250, 204, 21, 0)");
+        ctx.fillStyle = g;
+        ctx.fillRect(f.x - 60, BK_SPOUT_Y - 78, 120, 120);
       }
       ctx.restore();
       if (winner) {
@@ -5229,7 +5264,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
         : "Marble race with plain physics — the track is different every race. The Winner switch picks a pre-simulated race.";
       if (m === "weapons") return "Box arena with gravity. Weapons: sword (+damage per hit), spear (+reach), daggers (+spin speed), hammer (+damage, +speed). Weapons that clash parry and reverse.";
       if (m === "escape") return "Six rotating rings with one gap each. Balls can fall back through gaps. Each bounce plays the next note of the melody.";
-      if (m === "buckets") return "A moving spout pours 180 balls through the pegs. Bucket order is random every match; a tie is never picked.";
+      if (m === "buckets") return "380 balls rain from the sky in random bursts and bump into each other. Bucket order is random every match; a tie is never picked.";
       if (m === "plinko") return "Every round each country drops one ball. Lowest bin is eliminated; on a tie the ball that landed last is out.";
       if (m === "onevsn") return "Fair fight rule: the lone country gains extra lines from every wall bounce and the opponents start with fewer lines. Touch still always breaks lines.";
       if (m === "rivalry") return `Game ${Math.min(settings.rival.games.length + 1, RIVAL_GAMES)} / ${RIVAL_GAMES} · all 5 games are played, most wins takes the series. Export Video records each game.`;
@@ -5622,7 +5657,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
         : "\r\n\r\nMarble race: the first country across the finish line wins. Comment your country and it races next!";
       if (m === "weapons") d += "\r\n\r\nWeapon ball duel: every hit makes the weapon stronger — sword gains damage, spear gains reach, daggers spin faster, hammer hits harder. Comment which countries should fight next!";
       if (m === "escape") d += "\r\n\r\nEscape the rings: every ball bounces through rotating rings — the first country to break out of the last ring wins. Comment your country and it plays next!";
-      if (m === "buckets") d += "\r\n\r\nCountry buckets: 180 balls pour through the pegs — the country whose bucket collects the most balls wins. Comment your country and it gets a bucket next!";
+      if (m === "buckets") d += "\r\n\r\nCountry buckets: 380 balls rain from the sky and bounce through the pegs — the country whose bucket collects the most balls wins. Comment your country and it gets a bucket next!";
       if (m === "plinko") d += "\r\n\r\nPlinko elimination: every round each country drops a ball — the lowest bin is out (tie: the last one to land). Comment your country and it plays next!";
       if (m === "onevsn") d += `\r\n\r\nOne country vs ${countries.length - 1}. Comment who should face the whole world next!`;
       return d;

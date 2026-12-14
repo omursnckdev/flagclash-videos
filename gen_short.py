@@ -16,7 +16,8 @@ HOME_SHARE = 1 / 5  # Türkiye / Osmanlı'nın kazanmaya zorlandığı videolar�
 FAV_SHARE = 0.15
 FAV_WEIGHTS = {"ID": 30, "BR": 12, "VN": 12, "MX": 10, "DE": 10, "AZ": 10, "IN": 8, "MY": 8}
 # Ülke kazandırılabilen modlar (imparatorluk: ülke yok, data: her ülkenin verisi yok, teams: takım kazanır)
-FAV_MODES = ["race", "weapons", "escape", "plinko", "buckets", "swarm", "classic", "territory", "onevsn"]
+# territory çıkarıldı (14 Aralık 2026, Ömür: izlenmesi çok düşük)
+FAV_MODES = ["race", "weapons", "escape", "plinko", "buckets", "swarm", "classic", "onevsn"]
 
 
 def pick(rnd, weights):
@@ -28,7 +29,7 @@ SUPERPOWER_CHANCE = 0.66  # yarış dışındaki modlarda süper güç açık ol
 # Arcade modları: silahlı top düellosu, çemberden kaçış, plinko eleme → kaç ülke (ağırlık)
 ARCADE_COUNTS = {"weapons": {2: 60, 3: 15, 4: 25}, "escape": {5: 20, 6: 45, 8: 35}, "plinko": {6: 40, 7: 40, 8: 20},
                  "buckets": {5: 30, 6: 45, 7: 25}, "swarm": {3: 25, 4: 35, 5: 25, 6: 15}}
-ALL_MODES = ["race", "weapons", "escape", "plinko", "buckets", "swarm", "onevsn", "classic", "teams", "empires", "data", "territory"]
+ALL_MODES = ["race", "weapons", "escape", "plinko", "buckets", "swarm", "onevsn", "classic", "teams", "empires", "data"]  # territory çıkarıldı
 FORCED_MODES = [m for m in ALL_MODES if m != "teams"]
 
 

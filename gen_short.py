@@ -17,7 +17,7 @@ FAV_SHARE = 0.15
 FAV_WEIGHTS = {"ID": 30, "BR": 12, "VN": 12, "MX": 10, "DE": 10, "AZ": 10, "IN": 8, "MY": 8}
 # Ülke kazandırılabilen modlar (imparatorluk: ülke yok, data: her ülkenin verisi yok, teams: takım kazanır)
 # territory çıkarıldı (14 Aralık 2026, Ömür: izlenmesi çok düşük)
-FAV_MODES = ["race", "weapons", "escape", "plinko", "buckets", "swarm", "classic", "onevsn"]
+FAV_MODES = ["race", "weapons", "escape", "plinko", "buckets", "swarm", "classic", "onevsn", "horde"]
 
 
 def pick(rnd, weights):
@@ -28,8 +28,10 @@ def pick(rnd, weights):
 SUPERPOWER_CHANCE = 0.66  # yarış dışındaki modlarda süper güç açık olma olasılığı
 # Arcade modları: silahlı top düellosu, çemberden kaçış, plinko eleme → kaç ülke (ağırlık)
 ARCADE_COUNTS = {"weapons": {2: 60, 3: 15, 4: 25}, "escape": {5: 20, 6: 45, 8: 35}, "plinko": {6: 40, 7: 40, 8: 20},
-                 "buckets": {5: 30, 6: 45, 7: 25}, "swarm": {3: 25, 4: 35, 5: 25, 6: 15}}
-ALL_MODES = ["race", "weapons", "escape", "plinko", "buckets", "swarm", "onevsn", "classic", "teams", "empires", "data"]  # territory çıkarıldı
+                 "buckets": {5: 30, 6: 45, 7: 25}, "swarm": {3: 25, 4: 35, 5: 25, 6: 15}, "horde": {2: 100}}
+# 1 vs 100.000 (trend, 16 Aralık 2026): ordunun büyüklüğü (ağırlık)
+HORDE_SIZES = {10000: 15, 50000: 25, 100000: 60}
+ALL_MODES = ["race", "weapons", "escape", "plinko", "buckets", "swarm", "onevsn", "classic", "teams", "empires", "data", "horde"]  # territory çıkarıldı
 FORCED_MODES = [m for m in ALL_MODES if m != "teams"]
 
 
@@ -72,6 +74,8 @@ def build_config(rnd, forced, pool_ids, presets, force_mode=None, fav=None):
     elif mode in ARCADE_COUNTS:
         cfg.update(includeHome=home_on, homeWins=forced)
         cfg[mode + "Count"] = pick(rnd, ARCADE_COUNTS[mode])
+        if mode == "horde":
+            cfg["hordeSize"] = pick(rnd, HORDE_SIZES)
     if fav:  # izleyici ülkesi kazanır: seçimlere eklenir, Türkiye kazanmaya zorlanmaz
         cfg["favWins"] = fav  # (onevsn'de Studio bunu yok sayar; kahraman zaten kazanır)
         if mode == "onevsn":
@@ -90,7 +94,8 @@ def describe(cfg, forced):
     if m == "onevsn": parts.append(f"{cfg['ovn']['hero']} vs {cfg['ovn']['count']} {cfg['ovn']['group']}")
     if m == "teams": parts.append(cfg["preset"])
     if m == "data": parts.append(cfg["stat"])
-    if m in ARCADE_COUNTS:
+    if m == "horde": parts.append(f"1 vs {cfg['hordeSize']:,}")
+    elif m in ARCADE_COUNTS:
         n = cfg[m + "Count"]
         parts.append("1v1 duel" if m == "weapons" and n == 2 else f"{n} countries")
     if cfg.get("superpowers"): parts.append("superpowers")
@@ -187,7 +192,8 @@ def make_tags(title, info, cfg):
              "escape": ["escape the circle", "bouncing balls", "satisfying"],
              "plinko": ["plinko", "galton board", "satisfying"],
              "buckets": ["plinko", "galton board", "satisfying", "bucket race"],
-             "swarm": ["clone wars", "every bounce", "satisfying", "ball battle"]}.get(m, [])
+             "swarm": ["clone wars", "every bounce", "satisfying", "ball battle"],
+             "horde": [f"1 vs {cfg.get('hordeSize', 100000)}", "1 ball vs army", "ball battle", "satisfying"]}.get(m, [])
     if cfg.get("superpowers"): tags.append("superpowers")
     for n in info.get("lineup") or []:
         tags.append(n.lower().replace("\u0307", ""))

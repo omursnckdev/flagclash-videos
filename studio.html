@@ -312,19 +312,19 @@
     <select class="ctrl-btn" id="rpsSizeSel" data-modes="rps" title="How many of each?">
       <option value="25">25 each</option><option value="35">35 each</option><option value="50">50 each</option>
     </select>
-    <label class="switch-wrap" data-modes="rps merge swarm horde" title="Video opens on the winner's hardest moment, rewinds, then plays the match (only when the match has a real comeback)">
+    <label class="switch-wrap" data-modes="rps merge swarm horde conquest" title="Video opens on the winner's hardest moment, rewinds, then plays the match (only when the match has a real comeback)">
       <input type="checkbox" id="hookToggle" checked />
       <span class="switch"><span class="knob"></span></span>
       <span class="switch-label">⏪ Flashback hook</span>
     </label>
     <select class="ctrl-btn" id="arcCountSel" data-modes="weapons escape plinko buckets swarm" title="How many countries?"></select>
-    <button class="ctrl-btn" id="countriesBtn" data-modes="classic data empires territory race weapons escape plinko buckets swarm horde">Countries: Random</button>
-    <label class="switch-wrap" id="incWrap" data-modes="classic data empires territory tournament race weapons escape plinko buckets swarm horde merge">
+    <button class="ctrl-btn" id="countriesBtn" data-modes="classic data empires territory race weapons escape plinko buckets swarm horde conquest">Countries: Random</button>
+    <label class="switch-wrap" id="incWrap" data-modes="classic data empires territory tournament race weapons escape plinko buckets swarm horde merge conquest">
       <input type="checkbox" id="includeToggle" checked />
       <span class="switch"><span class="knob"></span></span>
       <span class="switch-label" id="incLabel">Include Türkiye</span>
     </label>
-    <label class="switch-wrap" id="winsWrap" data-modes="classic data empires territory tournament race weapons escape plinko buckets swarm horde merge">
+    <label class="switch-wrap" id="winsWrap" data-modes="classic data empires territory tournament race weapons escape plinko buckets swarm horde merge conquest">
       <input type="checkbox" id="winsToggle" checked />
       <span class="switch"><span class="knob"></span></span>
       <span class="switch-label" id="winsLabel">Türkiye wins</span>
@@ -613,7 +613,8 @@ If you want to offset all timestamps of a track such that the first one is zero,
       swarm:      { label: "Clone wars 🧬 (every bounce = +1)" },
       horde:      { label: "1 vs 100,000 🤯 (one ball vs an army)" },
       rps:        { label: "Rock Paper Scissors ✂️ (who wins?)" },
-      merge:      { label: "Merge 👑 (final form?)" }
+      merge:      { label: "Merge 👑 (final form?)" },
+      conquest:   { label: "Voronoi Conquest ⚔️ (lasers · FIGHT #N)" }
     };
     const MAPS = {
       normal:    { label: "Normal arena", tag: "" },
@@ -1640,7 +1641,8 @@ If you want to offset all timestamps of a track such that the first one is zero,
       streak: { home: "TR", count: 0, best: 0, next: null, history: [] }, streakForce: "home",
       raceCount: 8, raceMap: "mixed",
       weaponsCount: 2, escapeCount: 6, plinkoCount: 7, bucketsCount: 6, swarmCount: 4, hordeCount: 2, hordeSize: 100000,
-      rpsCount: 3, rpsTheme: "rps", rpsSize: 35, mergeCount: 8, hook: true,
+      rpsCount: 3, rpsTheme: "rps", rpsSize: 35, mergeCount: 8, conquestCount: 2, hook: true,
+      series: null, // Voronoi Conquest serisi: { n, tag: first|new|rematch, a, b, champ, streak, abil: {id: yetenek}, buffs: {id: k} } — otomatik üretici yazar
       ovn: { hero: "TR", group: "nato", count: 5, force: "hero" },
       favWins: null // izleyicisi çok olan bir ülkeyi kazandır (otomatik üretici ayarlar; seçimlerde olmalı)
     };
@@ -1728,6 +1730,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
     // Kim kazanmak zorunda? (maç üretici bunu sağlar)
     function forceTarget() {
       const m = settings.mode;
+      if (m === "conquest" && cqSeries()) return null; // seri: kazanan serbest (üretici heyecanlı maçı seçer)
       if (m === "rps") return null; // ülke yok: kazanan serbest, üretici comeback'i seçer
       if (m === "teams") return settings.force === "A" || settings.force === "B" ? { team: settings.force } : null;
       if (m === "onevsn") return settings.ovn.force === "hero" ? { team: "A" } : settings.ovn.force === "rest" ? { team: "B" } : null;
@@ -1816,7 +1819,8 @@ If you want to offset all timestamps of a track such that the first one is zero,
       if (mode === "rps") return rpsTheme().ids.map((id) => ({ id, name: RP_ITEMS[id].name, color: RP_ITEMS[id].color, team: id }));
       if (mode === "merge") return buildMergeLineup();
       let ids;
-      if (mode === "tournament") {
+      if (mode === "conquest" && cqSeries()) { const S = cqSeries(); ids = [S.a, S.b]; }
+      else if (mode === "tournament") {
         if (!settings.tour) newTournament();
         const cm = currentTourMatch();
         if (!cm) { ids = [settings.tour.players[0], settings.tour.players[1]]; }
@@ -1870,6 +1874,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       if (isRace() && race) return `🏁 ${race.order.length} / ${countries.length} finished${race.dead.length ? ` · ☠ ${race.dead.length}` : ""}`;
       if (arc && arc.mode === "escape") { const b = Math.max(...countries.map((c) => c.best || 0)); return `🌀 Ring ${Math.min(ESC_RINGS, b + 1)} / ${ESC_RINGS}`; }
       if (arc && arc.mode === "rps") return rpsTheme().show.map((id) => { const c = countries.find((k) => k.id === id); return `${RP_ITEMS[id].emoji} ${c ? c.count : 0}`; }).join(" · ");
+      if (arc && arc.mode === "conquest") return `🗺️ ${countries[0].count} : ${countries[1].count}`;
       if (arc && arc.mode === "merge") return `👑 ${countries[arc.maxTier] ? countries[arc.maxTier].name : ""} · ${arc.balls.length} balls`;
       if (arc && arc.mode === "horde") return `🧟 ${fmtN(arc.horde.count)} left · ❤ ${fmtN(arc.hero.hp)}`;
       if (arc && arc.mode === "swarm") return `🧬 ${arc.balls.length} balls · ${countries.filter((c) => !c.out).length} left`;
@@ -2596,9 +2601,9 @@ If you want to offset all timestamps of a track such that the first one is zero,
 
     // ================= ARCADE MODLARI: silahlı top düellosu · çemberden kaçış · plinko eleme =================
     // Hepsi düz fizik + tohumlu rastgelelik (rng): maç üretici aynı tohumla birebir aynı maçı bulur.
-    const ARC_COUNTS = { weapons: [2, 3, 4], escape: [5, 6, 8], plinko: [6, 7, 8], buckets: [5, 6, 7], swarm: [3, 4, 5, 6], horde: [2], rps: [3], merge: [8] };
-    const ARC_DEFAULT = { weapons: 2, escape: 6, plinko: 7, buckets: 6, swarm: 4, horde: 2, rps: 3, merge: 8 };
-    function isArcade(m = settings.mode) { return m === "weapons" || m === "escape" || m === "plinko" || m === "buckets" || m === "swarm" || m === "horde" || m === "rps" || m === "merge"; }
+    const ARC_COUNTS = { weapons: [2, 3, 4], escape: [5, 6, 8], plinko: [6, 7, 8], buckets: [5, 6, 7], swarm: [3, 4, 5, 6], horde: [2], rps: [3], merge: [8], conquest: [2] };
+    const ARC_DEFAULT = { weapons: 2, escape: 6, plinko: 7, buckets: 6, swarm: 4, horde: 2, rps: 3, merge: 8, conquest: 2 };
+    function isArcade(m = settings.mode) { return m === "weapons" || m === "escape" || m === "plinko" || m === "buckets" || m === "swarm" || m === "horde" || m === "rps" || m === "merge" || m === "conquest"; }
     function arcCount() {
       const m = settings.mode, v = settings[m + "Count"];
       return ARC_COUNTS[m].includes(v) ? v : ARC_DEFAULT[m];
@@ -2671,6 +2676,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       else if (settings.mode === "horde") setupHorde();
       else if (settings.mode === "rps") setupRps();
       else if (settings.mode === "merge") setupMerge();
+      else if (settings.mode === "conquest") setupConquest();
       else setupPlinko();
     }
     function arcStep(dt) {
@@ -2681,6 +2687,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       else if (arc.mode === "horde") hordeStep(dt);
       else if (arc.mode === "rps") rpsStep(dt);
       else if (arc.mode === "merge") mergeStep(dt);
+      else if (arc.mode === "conquest") conquestStep(dt);
       else plinkoStep(dt);
       for (const c of countries) if (c.hitFlash > 0) c.hitFlash -= dt * 4;
       arcFxStep(dt);
@@ -4423,11 +4430,373 @@ If you want to offset all timestamps of a track such that the first one is zero,
     }
     const ICON_DRAW = { X_ROCK: iconRock, X_PAPER: iconPaper, X_SCISSORS: iconScissors, X_WATER: iconWater, X_FIRE: iconFire, X_GRASS: iconGrass };
 
+    // ---------------- 9) VORONOI CONQUEST (FIGHT #N) ----------------
+    // Mozaik hücrelerden bir harita iki ülke arasında bölünür. Her ülkenin bir "dövüşçü" şekli ve yazılı bir yeteneği var;
+    // dövüşçüler dolaşıp lazer atar, lazerin geçtiği hücreler onların olur. Her isabet yeteneği güçlendirir.
+    // Haritanın %88'ini alan kilitler ve kazanır; süre biterse çoğunluk kazanır. Üstte halat çekme barı.
+    // Seri (otomatik üretici): FIGHT #N, kaybeden "BUFF" ile rövanşa gelir, kazanan 👑 unvanı taşır.
+    const CQ_L = 22, CQ_R = W - 22, CQ_T = 176, CQ_B = 704;
+    const CQ_COLS = 11, CQ_ROWS = 14, CQ_LOCK = 0.88, CQ_LOCK_END = 0.6, CQ_LOCK_T0 = 26, CQ_TIME = 44, CQ_FIGHT_T = 2.6;
+    const CQK = { ric: 9, rap: 0.88, rapStart: 0.8, bomb: 4, bombMax: 90, splitEvery: 2, splitMax: 5, foot: 0, splitCd: 0.2 }; // 70 maçlık testle dengelendi (her yetenek %40-60 kazanır) // denge düğmeleri
+    function cqLockAt(t) { const k = Math.max(0, Math.min(1, (t - CQ_LOCK_T0) / (CQ_TIME - CQ_LOCK_T0))); return CQ_LOCK - (CQ_LOCK - CQ_LOCK_END) * k; }
+    const CQ_SPEED = 150, CQ_FR = 17;
+    const CQ_ABIL = {
+      ricochet: { label: "RICOCHET", desc: "LONGER LASER EVERY HIT", shape: 3, stat: (f) => `LASER ${Math.round(f.len)}PX` },
+      splitter: { label: "SPLITTER", desc: "+1 SPLIT EVERY 2 HITS", shape: 5, stat: (f) => `SPLITS ${f.splits}` },
+      rapid:    { label: "RAPID",    desc: "FASTER FIRE EVERY HIT", shape: 4, stat: (f) => `FIRE ${f.cd.toFixed(2)}S` },
+      bomber:   { label: "BOMBER",   desc: "BIGGER BLAST EVERY HIT", shape: 6, stat: (f) => `BLAST ${Math.round(f.blast)}PX` }
+    };
+    const CQ_BASE = { len: 190, cd: 1.15, blast: 34, splits: 0 };
+    function cqSeries() {
+      const S = settings.series;
+      return S && settings.mode === "conquest" && S.a && S.b && ALL_BY_ID[S.a] && ALL_BY_ID[S.b] && S.a !== S.b ? S : null;
+    }
+    // Ülke başına kalıcı yetenek: seri dosyasında yoksa ülke kodundan türet (her videoda aynı karakter)
+    function cqAbilOf(id) {
+      const S = cqSeries(), keys = Object.keys(CQ_ABIL);
+      if (S && S.abil && CQ_ABIL[S.abil[id]]) return S.abil[id];
+      let h = 7;
+      for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+      return keys[h % keys.length];
+    }
+    function cqBuff(id) { const S = cqSeries(); return S && S.buffs ? Math.max(0, Math.min(4, S.buffs[id] | 0)) : 0; }
+    // Voronoi: titreşimli ızgara noktaları, her hücre = dikdörtgenin dik-ortay yarı düzlemleriyle kırpılması
+    function cqClip(poly, nx, ny, d) {
+      const out = [];
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i], b = poly[(i + 1) % poly.length];
+        const da = a[0] * nx + a[1] * ny - d, db = b[0] * nx + b[1] * ny - d;
+        if (da <= 0) out.push(a);
+        if ((da <= 0) !== (db <= 0)) { const t = da / (da - db); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+      }
+      return out;
+    }
+    function cqBuildPolys() {
+      const C = arc.cells, cw = (CQ_R - CQ_L) / CQ_COLS, ch = (CQ_B - CQ_T) / CQ_ROWS, rr = 2.7 * Math.max(cw, ch);
+      for (const c of C) {
+        let poly = [[CQ_L, CQ_T], [CQ_R, CQ_T], [CQ_R, CQ_B], [CQ_L, CQ_B]];
+        for (const o of C) {
+          if (o === c) continue;
+          const dx = o.x - c.x, dy = o.y - c.y;
+          if (dx * dx + dy * dy > rr * rr) continue;
+          const L = Math.hypot(dx, dy), nx = dx / L, ny = dy / L;
+          poly = cqClip(poly, nx, ny, ((c.x + o.x) / 2) * nx + ((c.y + o.y) / 2) * ny);
+        }
+        c.poly = poly;
+      }
+      // komşu kenarlar (cephe çizgisi için): ortak iki köşe = ortak kenar
+      const key = (p) => Math.round(p[0] * 4) + "," + Math.round(p[1] * 4), map = new Map();
+      arc.edges = [];
+      C.forEach((c, i) => c.poly.forEach((p, k) => {
+        const q = c.poly[(k + 1) % c.poly.length], ka = key(p), kb = key(q), kk = ka < kb ? ka + "|" + kb : kb + "|" + ka;
+        const e = map.get(kk);
+        if (e) { if (e.i !== i) arc.edges.push({ i: e.i, j: i, a: p, b: q }); }
+        else map.set(kk, { i });
+      }));
+    }
+    function cqCellAt(x, y) {
+      const cw = (CQ_R - CQ_L) / CQ_COLS, ch = (CQ_B - CQ_T) / CQ_ROWS;
+      const gc = Math.floor((x - CQ_L) / cw), gr = Math.floor((y - CQ_T) / ch);
+      let best = -1, bd = 1e18;
+      for (let r = gr - 2; r <= gr + 2; r++) for (let c = gc - 2; c <= gc + 2; c++) {
+        if (r < 0 || c < 0 || r >= CQ_ROWS || c >= CQ_COLS) continue;
+        const k = r * CQ_COLS + c, s = arc.cells[k], d = (s.x - x) * (s.x - x) + (s.y - y) * (s.y - y);
+        if (d < bd) { bd = d; best = k; }
+      }
+      return best;
+    }
+    function setupConquest() {
+      const cw = (CQ_R - CQ_L) / CQ_COLS, ch = (CQ_B - CQ_T) / CQ_ROWS;
+      arc.cells = [];
+      for (let r = 0; r < CQ_ROWS; r++) for (let c = 0; c < CQ_COLS; c++) {
+        arc.cells.push({ x: CQ_L + (c + 0.5 + (rng() - 0.5) * 0.7) * cw, y: CQ_T + (r + 0.5 + (rng() - 0.5) * 0.7) * ch, own: 0, flash: 0, poly: null });
+      }
+      // başlangıç sınırı: eğik ve dalgalı bir hat (üst = 1. ülke, alt = 2. ülke)
+      const slope = (rng() - 0.5) * 0.9, ph = rng() * 6.28, amp = 18 + rng() * 16, mid = (CQ_T + CQ_B) / 2;
+      for (const c of arc.cells) c.own = c.y < mid + slope * (c.x - CENTER_X) + amp * Math.sin(c.x / 55 + ph) ? 0 : 1;
+      arc.polys = false;
+      arc.lasers = [];
+      arc.fighters = [];
+      arc.total = arc.cells.length;
+      arc.locked = false;
+      countries.forEach((c, i) => {
+        let type = cqAbilOf(c.id);
+        if (i === 1 && type === countries[0].abil) { const ks = Object.keys(CQ_ABIL); type = ks[(ks.indexOf(type) + 1 + Math.floor(rng() * 3)) % ks.length]; } // aynı yetenek olmasın
+        const buff = cqBuff(c.id);
+        c.abil = type; c.buff = buff; c.hits = 0;
+        c.len = CQ_BASE.len; c.cd = CQ_BASE.cd * (type === "rapid" ? CQK.rapStart : 1); c.blast = CQ_BASE.blast; c.splits = 0;
+        for (let k = 0; k < buff * 3; k++) cqLevel(c, true); // her BUFF = 3 isabetlik güçle başlar
+        cqSpawn(c, i, CENTER_X + (rng() - 0.5) * 160, i === 0 ? CQ_T + 90 : CQ_B - 90);
+        if (c.abil === "splitter") for (let k = 0; k < c.splits; k++) cqSpawn(c, i, CENTER_X + (rng() - 0.5) * 200, i === 0 ? CQ_T + 120 : CQ_B - 120);
+      });
+      cqCount();
+    }
+    function cqSpawn(c, team, x, y) {
+      const a = rng() * Math.PI * 2;
+      arc.fighters.push({ c, team, x, y, vx: Math.cos(a) * CQ_SPEED, vy: Math.sin(a) * CQ_SPEED, rot: rng() * 6.28, next: CQ_FIGHT_T + 0.2 + rng() * 0.8, hitT: -9 });
+    }
+    // bir isabet = yetenek bir seviye güçlenir
+    function cqLevel(c, silent) {
+      c.hits++;
+      if (c.abil === "ricochet") c.len = Math.min(800, c.len + CQK.ric);
+      else if (c.abil === "rapid") c.cd = Math.max(0.26, c.cd * CQK.rap);
+      else if (c.abil === "bomber") c.blast = Math.min(CQK.bombMax, c.blast + CQK.bomb);
+      else if (c.abil === "splitter" && c.hits % CQK.splitEvery === 0 && c.splits < CQK.splitMax) {
+        c.splits++;
+        if (!silent && arc.fighters) {
+          const src = arc.fighters.find((f) => f.c === c);
+          if (src) { cqSpawn(c, countries.indexOf(c), src.x, src.y); arcText("+1 SPLIT", src.x, src.y - 26, c.color, 16, 0.8); playSound("power"); }
+        }
+      }
+    }
+    function cqCount() {
+      let a = 0;
+      for (const c of arc.cells) if (c.own === 0) a++;
+      countries[0].count = a; countries[1].count = arc.total - a;
+    }
+    function cqTake(k, team) {
+      const cell = arc.cells[k];
+      if (k < 0 || cell.own === team) return 0;
+      cell.own = team; cell.flash = 1;
+      return 1;
+    }
+    // Lazer: yürüyerek ilerler, duvardan seker (ricochet: uzunluğu boyunca sınırsız), yoluna çıkan hücreleri alır
+    function cqFire(f) {
+      const c = f.c, team = f.team;
+      // hedef: rakip toprağın rastgele bir hücresine doğru (biraz sapmalı)
+      const enemy = arc.cells.filter((k) => k.own !== team);
+      let ang = Math.atan2(f.vy, f.vx);
+      if (enemy.length) { const tg = enemy[Math.floor(rng() * enemy.length)]; ang = Math.atan2(tg.y - f.y, tg.x - f.x) + (rng() - 0.5) * 0.35; }
+      let x = f.x, y = f.y, dx = Math.cos(ang), dy = Math.sin(ang), left = c.abil === "ricochet" ? c.len : CQ_BASE.len;
+      const pts = [[x, y]];
+      let got = 0, last = -1;
+      while (left > 0) {
+        const st = Math.min(6, left);
+        x += dx * st; y += dy * st; left -= st;
+        if (x < CQ_L) { x = 2 * CQ_L - x; dx = -dx; pts.push([CQ_L, y]); if (c.abil !== "ricochet") break; }
+        if (x > CQ_R) { x = 2 * CQ_R - x; dx = -dx; pts.push([CQ_R, y]); if (c.abil !== "ricochet") break; }
+        if (y < CQ_T) { y = 2 * CQ_T - y; dy = -dy; pts.push([x, CQ_T]); if (c.abil !== "ricochet") break; }
+        if (y > CQ_B) { y = 2 * CQ_B - y; dy = -dy; pts.push([x, CQ_B]); if (c.abil !== "ricochet") break; }
+        const k = cqCellAt(x, y);
+        if (k !== last) { got += cqTake(k, team); last = k; }
+      }
+      pts.push([x, y]);
+      if (c.abil === "bomber") {
+        for (let k = 0; k < arc.cells.length; k++) { const s = arc.cells[k]; if ((s.x - x) ** 2 + (s.y - y) ** 2 < c.blast * c.blast) got += cqTake(k, team); }
+        if (!dryRun) { arc.lasers.push({ boom: true, x, y, r: c.blast, color: c.color, t0: simTime }); createParticles(x, y, c.color, 14); }
+        if (got) playSound("boom");
+      }
+      if (!dryRun) arc.lasers.push({ pts, color: c.color, t0: simTime });
+      if (got >= 3) {
+        cqLevel(c, false);
+        f.hitT = simTime;
+        if (!dryRun) arcText(`+${got}`, f.x, f.y - 26, c.color, 15, 0.6);
+      }
+      playMelody(0.06);
+    }
+    function conquestStep(dt) {
+      const t = simTime, fight = t >= CQ_FIGHT_T && !winner;
+      const tempo = 1 + Math.max(0, t - 15) / 30; // sona doğru hızlanır
+      for (const f of arc.fighters) {
+        if (t >= CQ_FIGHT_T) { f.x += f.vx * dt * tempo; f.y += f.vy * dt * tempo; }
+        f.rot += dt * 1.6;
+        if (f.x < CQ_L + CQ_FR) { f.x = CQ_L + CQ_FR; f.vx = Math.abs(f.vx); }
+        if (f.x > CQ_R - CQ_FR) { f.x = CQ_R - CQ_FR; f.vx = -Math.abs(f.vx); }
+        if (f.y < CQ_T + CQ_FR) { f.y = CQ_T + CQ_FR; f.vy = Math.abs(f.vy); }
+        if (f.y > CQ_B - CQ_FR) { f.y = CQ_B - CQ_FR; f.vy = -Math.abs(f.vy); }
+        if (fight) {
+          if (CQK.foot) cqTake(cqCellAt(f.x, f.y), f.team); // ayak izi: üstünden geçtiği hücre de onun
+          if (t >= f.next) { cqFire(f); f.next = t + (f.c.cd * (f.c.abil === "splitter" ? 1 + CQK.splitCd * f.c.splits : 1)) / tempo * (0.85 + rng() * 0.3); }
+        }
+      }
+      for (let i = 0; i < arc.fighters.length; i++) for (let j = i + 1; j < arc.fighters.length; j++) {
+        const a = arc.fighters[i], b = arc.fighters[j], dx = b.x - a.x, dy = b.y - a.y, md = CQ_FR * 2, d2 = dx * dx + dy * dy;
+        if (d2 >= md * md || d2 < 1e-6) continue;
+        const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+        a.x -= nx * (md - d) / 2; a.y -= ny * (md - d) / 2; b.x += nx * (md - d) / 2; b.y += ny * (md - d) / 2;
+        if (vn < 0) { a.vx += vn * nx; a.vy += vn * ny; b.vx -= vn * nx; b.vy -= vn * ny; }
+      }
+      for (const c of arc.cells) if (c.flash > 0) c.flash -= dt * 2.5;
+      if (!dryRun) arc.lasers = arc.lasers.filter((l) => t - l.t0 < 0.45);
+      cqCount();
+      arcTrackLow(CQ_FIGHT_T + 1);
+      if (!winner) {
+        const [A, B] = countries;
+        arcTrackLeader(A.count > B.count ? A.id : B.id, dt);
+        const lock = countries.find((c) => c.count >= arc.total * cqLockAt(t));
+        if (lock) { arc.locked = true; arcFeed(`🔒 ${lock.name} LOCKED THE BOARD`, lock.color); arcEliminate(countries.find((c) => c !== lock)); }
+        else if (t >= CQ_TIME) { const w = A.count > B.count ? A : B; arcFeed("⏱ TIME!", "#facc15"); arcEliminate(countries.find((c) => c !== w)); }
+      }
+      if (winner) {
+        const own = arc.fighters.filter((f) => f.c === winner);
+        if (own.length) { winner.x = own[0].x; winner.y = own[0].y; }
+      }
+    }
+    function conquestScore() {
+      const lo = arc.low && arc.low[winner.id], lowShare = lo ? lo.n / arc.total : 0.5;
+      let p = Math.max(0, 30 - winnerTime) + Math.max(0, winnerTime - CQ_TIME - 0.5) * 2;
+      p += Math.max(0, 2 - arc.leadChanges) * 1.2;
+      p += Math.max(0, lowShare - 0.3) * 16;         // comeback: kazanan bir ara %30'un altına düşsün (hook açılsın)
+      if (settings.hook !== false && !arcHook()) p += 0.6; // hook'suz maç "mükemmel" sayılmasın
+      return p;
+    }
+    function cqShapePath(n, x, y, r, rot) {
+      ctx.beginPath();
+      for (let k = 0; k < n; k++) { const a = rot + (k * Math.PI * 2) / n; k ? ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r) : ctx.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); }
+      ctx.closePath();
+    }
+    function drawConquestArena() {
+      if (!arc.polys) { cqBuildPolys(); arc.polys = true; }
+      const rgb = countries.map((c) => rgbOf(c));
+      ctx.save();
+      ctx.lineJoin = "round";
+      for (const c of arc.cells) {
+        const [r, g, b] = rgb[c.own], fl = Math.max(0, c.flash);
+        ctx.beginPath();
+        c.poly.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+        ctx.closePath();
+        const m = 0.3 + 0.45 * fl;
+        ctx.fillStyle = `rgb(${Math.round(r * m)},${Math.round(g * m)},${Math.round(b * m)})`;
+        ctx.fill();
+        ctx.strokeStyle = `rgba(${r},${g},${b},0.35)`; ctx.lineWidth = 1; ctx.stroke();
+      }
+      // cephe hattı
+      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2.2; ctx.shadowColor = "rgba(255,255,255,0.6)"; ctx.shadowBlur = 6;
+      ctx.beginPath();
+      for (const e of arc.edges) if (arc.cells[e.i].own !== arc.cells[e.j].own) { ctx.moveTo(e.a[0], e.a[1]); ctx.lineTo(e.b[0], e.b[1]); }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = "rgba(255,255,255,0.75)"; ctx.lineWidth = 2;
+      ctx.strokeRect(CQ_L, CQ_T, CQ_R - CQ_L, CQ_B - CQ_T);
+      // lazerler
+      for (const l of arc.lasers) {
+        const a = 1 - (simTime - l.t0) / 0.45;
+        if (a <= 0) continue;
+        ctx.globalAlpha = a;
+        if (l.boom) {
+          ctx.strokeStyle = l.color; ctx.lineWidth = 3; ctx.shadowColor = l.color; ctx.shadowBlur = 16;
+          ctx.beginPath(); ctx.arc(l.x, l.y, l.r * (1.15 - 0.15 * a), 0, Math.PI * 2); ctx.stroke();
+          continue;
+        }
+        ctx.beginPath(); l.pts.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+        ctx.strokeStyle = l.color; ctx.lineWidth = 6; ctx.shadowColor = l.color; ctx.shadowBlur = 18; ctx.stroke();
+        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.shadowBlur = 0; ctx.stroke();
+      }
+      ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+      // dövüşçüler: yeteneğin şekli, içi bayrak
+      for (const f of arc.fighters) {
+        const n = CQ_ABIL[f.c.abil].shape, pulse = simTime - f.hitT < 0.25 ? 1.18 : 1;
+        ctx.save();
+        cqShapePath(n, f.x, f.y, CQ_FR * 1.25 * pulse, f.rot);
+        ctx.shadowColor = f.c.color; ctx.shadowBlur = 16;
+        ctx.fillStyle = "#000"; ctx.fill();
+        ctx.clip();
+        ctx.shadowBlur = 0;
+        drawFlag(ctx, f.c.id, f.x, f.y, CQ_FR * 1.3);
+        ctx.restore();
+        ctx.save();
+        cqShapePath(n, f.x, f.y, CQ_FR * 1.25 * pulse, f.rot);
+        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2.5; ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+      if (!winner && simTime > INTRO_TIME) {
+        const [A, B] = countries, txt = `WHO WINS? ${A.name} OR ${B.name}?`;
+        ctx.save();
+        ctx.font = `800 14px ui-monospace, Menlo, Consolas, monospace`;
+        const w = Math.min(W - 60, ctx.measureText(txt).width + 30);
+        roundRectPath(ctx, CENTER_X - w / 2, CQ_B - 42, w, 28, 14);
+        ctx.fillStyle = "rgba(10,10,10,0.85)"; ctx.fill();
+        ctx.strokeStyle = "#facc15"; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = "#ffffff"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(txt, CENTER_X, CQ_B - 27, w - 20);
+        ctx.restore();
+      }
+    }
+    // Üst: iki dövüşçü kartı (yetenek, açıklama, güç) + VS + halat çekme barı (HALF işaretli)
+    function drawConquestTop() {
+      const S = cqSeries(), top = 58, h = 66, gap = 44, w = (W - 2 * 16 - gap) / 2;
+      countries.forEach((c, i) => {
+        const x = i === 0 ? 16 : W - 16 - w, A = CQ_ABIL[c.abil];
+        ctx.save();
+        ctx.globalAlpha = c.out ? 0.45 : 1;
+        roundRectPath(ctx, x, top, w, h, 10);
+        ctx.fillStyle = "rgba(12,12,16,0.9)"; ctx.fill();
+        ctx.strokeStyle = c.color; ctx.lineWidth = 1.8; ctx.stroke();
+        drawFlag(ctx, c.id, x + 22, top + 23, 14);
+        ctx.textBaseline = "middle"; ctx.textAlign = "left";
+        ctx.font = `900 15px ${UI_FONT}`; ctx.fillStyle = c.color;
+        let nm = c.name + (S && S.champ === c.id ? " 👑" : "");
+        while (ctx.measureText(nm).width > w - 46 && nm.length > 3) nm = nm.slice(0, -1);
+        ctx.fillText(nm, x + 42, top + 16);
+        ctx.font = `800 9px ${UI_FONT}`;
+        const tw = ctx.measureText(A.label).width + 10;
+        roundRectPath(ctx, x + 42, top + 26, tw, 14, 4); ctx.fillStyle = c.color; ctx.fill();
+        ctx.fillStyle = "#0a0a0a"; ctx.fillText(A.label, x + 47, top + 33.5);
+        if (c.buff) { ctx.fillStyle = "#facc15"; ctx.fillText(`⬆ BUFF +${c.buff}`, x + 48 + tw, top + 33.5); }
+        ctx.font = `700 9.5px ui-monospace, Menlo, Consolas, monospace`; ctx.fillStyle = "#d4d4d4";
+        ctx.fillText(A.desc, x + 10, top + 50, w - 20);
+        ctx.restore();
+        ctx.save();
+        ctx.font = `800 10px ui-monospace, Menlo, Consolas, monospace`;
+        const st = A.stat(c), sw = ctx.measureText(st).width + 12;
+        roundRectPath(ctx, x + 8, top + h - 2, sw, 16, 4);
+        ctx.fillStyle = "#0a0a0a"; ctx.fill(); ctx.strokeStyle = c.color; ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.fillStyle = "#ffffff"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        ctx.fillText(st, x + 14, top + h + 6.5);
+        ctx.restore();
+      });
+      ctx.save();
+      ctx.beginPath(); ctx.arc(CENTER_X, top + h / 2, 17, 0, Math.PI * 2);
+      ctx.fillStyle = "#0a0a0a"; ctx.fill(); ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.font = `900 13px ${UI_FONT}`; ctx.fillStyle = "#ffffff"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("VS", CENTER_X, top + h / 2 + 1);
+      ctx.restore();
+      // halat çekme barı
+      const [A, B] = countries, by = 148, bh = 20, bx = CQ_L, bw = CQ_R - CQ_L, fa = A.count / arc.total;
+      ctx.save();
+      roundRectPath(ctx, bx, by, bw, bh, 4); ctx.fillStyle = B.color; ctx.fill();
+      ctx.save(); roundRectPath(ctx, bx, by, bw, bh, 4); ctx.clip();
+      ctx.fillStyle = A.color; ctx.fillRect(bx, by, bw * fa, bh);
+      ctx.fillStyle = "rgba(0,0,0,0.35)"; ctx.fillRect(bx, by, bw, bh);
+      ctx.restore();
+      ctx.strokeStyle = "rgba(255,255,255,0.6)"; ctx.lineWidth = 1.2; roundRectPath(ctx, bx, by, bw, bh, 4); ctx.stroke();
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(bx + bw * fa - 1.5, by - 3, 3, bh + 6);
+      ctx.strokeStyle = "#ffffff"; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(CENTER_X, by - 2); ctx.lineTo(CENTER_X, by + bh + 2); ctx.stroke(); ctx.setLineDash([]);
+      ctx.font = `800 12px ui-monospace, Menlo, Consolas, monospace`; ctx.textBaseline = "middle";
+      ctx.textAlign = "left"; ctx.fillText(`${A.name} ${A.count}`, bx + 8, by + bh / 2 + 1);
+      ctx.textAlign = "right"; ctx.fillText(`${B.count} ${B.name}`, bx + bw - 8, by + bh / 2 + 1);
+      ctx.font = `800 8px ${UI_FONT}`; ctx.textAlign = "center";
+      roundRectPath(ctx, CENTER_X - 16, by + bh + 1, 32, 11, 3); ctx.fillStyle = "#0a0a0a"; ctx.fill();
+      ctx.fillStyle = "#ffffff"; ctx.fillText("HALF", CENTER_X, by + bh + 7);
+      ctx.restore();
+      // seri rozeti (en üstte, sayaçların arasında)
+      if (S) {
+        const txt = `⚔️ FIGHT #${S.n}${S.tag === "rematch" ? " · REMATCH" : ""}`;
+        ctx.save();
+        ctx.font = `900 15px ${UI_FONT}`;
+        const tw = ctx.measureText(txt).width + 24;
+        roundRectPath(ctx, CENTER_X - tw / 2, 9, tw, 28, 14);
+        ctx.fillStyle = "rgba(10,10,10,0.9)"; ctx.fill(); ctx.strokeStyle = "#facc15"; ctx.lineWidth = 1.6; ctx.stroke();
+        ctx.fillStyle = "#facc15"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(txt, CENTER_X, 24);
+        ctx.restore();
+      }
+    }
+    function cqSeriesTag() {
+      const S = cqSeries();
+      if (!S) return "";
+      const nm = (id) => ALL_BY_ID[id].name;
+      if (S.tag === "rematch") { const r = S.a === S.champ ? S.b : S.a; return `🔥 REMATCH · ${nm(r)} CAME BACK STRONGER`; }
+      if (S.tag === "first") return "⚔️ THE SERIES BEGINS";
+      return S.champ ? `🆕 NEW CONTENDER VS 👑 ${nm(S.champ)}${S.streak > 1 ? ` (${S.streak} WINS)` : ""}` : "🆕 NEW CONTENDER";
+    }
+
     // ---------------- FLASHBACK HOOK (geri sarmalı giriş) ----------------
     // Video, kazananın en zor anıyla açılır ("1 vs 104…"), "HOW DID IT GET HERE?" ile hızla geri sarılır,
     // sonra maç baştan oynar. Hook HER ZAMAN gerçek maçtan gelir: o an gösterilen taraf sonunda gerçekten kazanır.
     const HOOK_DUR = 1.7, REWIND_DUR = 1.35;
-    const HOOK_MODES = ["rps", "merge", "swarm", "horde"];
+    const HOOK_MODES = ["rps", "merge", "swarm", "horde", "conquest"];
     let hookNow = null; // ana bölüm kodlanırken: maçın o anına gelince küçük "işte o an" yazısı
     // Sayı tabanlı modlar: her tarafın en düşük sayısını ve o an rakiplerin toplamını kaydet
     function arcTrackLow(t0) {
@@ -4452,6 +4821,11 @@ If you want to offset all timestamps of a track such that the first one is zero,
         const nm = m === "rps" ? RP_ITEMS[winner.id].plural : winner.name;
         return { t: lo.t, big: `${lo.n} vs ${fmtN(lo.others)}`, sub: lo.n === 1 ? `last ${nm} standing` : `only ${lo.n} ${nm} left`, color: winner.color, id: winner.id };
       }
+      if (m === "conquest") {
+        const lo = arc.low && arc.low[winner.id], sh = lo ? lo.n / arc.total : 1;
+        if (!lo || sh > 0.3 || !ok(lo.t)) return null;
+        return { t: lo.t, big: `${Math.round(sh * 100)}% LEFT`, sub: `${winner.name} was almost wiped out`, color: winner.color, id: winner.id };
+      }
       if (m === "horde") {
         const lo = arc.hlow;
         if (winner !== arc.hero || !lo || lo.frac > 0.2 || !ok(lo.t)) return null;
@@ -4469,6 +4843,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       if (!arc || !hook) return [];
       if (arc.mode === "rps") { const k = countries.findIndex((c) => c.id === hook.id); return arc.items.filter((a) => a.k === k).map((a) => ({ x: a.x, y: a.y, r: RP_R + 6 })); }
       if (arc.mode === "swarm") return arc.balls.filter((b) => b.c.id === hook.id).map((b) => ({ x: b.x, y: b.y, r: SW_R + 6 }));
+      if (arc.mode === "conquest") return arc.fighters.filter((f) => f.c.id === hook.id).map((f) => ({ x: f.x, y: f.y, r: CQ_FR + 8 }));
       if (arc.mode === "horde") return [{ x: arc.hero.x, y: arc.hero.y, r: arc.hero.r + 8 }];
       return [];
     }
@@ -4578,6 +4953,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       else if (arc.mode === "horde") drawHordeArena();
       else if (arc.mode === "rps") drawRpsArena();
       else if (arc.mode === "merge") drawMergeArena();
+      else if (arc.mode === "conquest") drawConquestArena();
       else drawPlinkoArena();
       for (const p of particles) {
         ctx.globalAlpha = Math.max(0, p.life);
@@ -4615,6 +4991,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       else if (arc.mode === "horde") drawHordeBars();
       else if (arc.mode === "rps") drawRpsBoard();
       else if (arc.mode === "merge") drawMergeChain();
+      else if (arc.mode === "conquest") drawConquestTop();
       else drawPlinkoBoard();
       drawArcFeed();
       drawHookCallout();
@@ -4626,7 +5003,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
     }
     function drawArcFeed() {
       if (winner || simTime < INTRO_TIME) return;
-      const y0 = arc.mode === "rps" ? 162 : arc.mode === "merge" ? 296 : arc.mode === "horde" ? 146 : arc.mode === "swarm" ? 200 : arc.mode === "escape" || arc.mode === "buckets" ? 212 : arc.mode === "plinko" ? 186 : 140;
+      const y0 = arc.mode === "conquest" ? 190 : arc.mode === "rps" ? 162 : arc.mode === "merge" ? 296 : arc.mode === "horde" ? 146 : arc.mode === "swarm" ? 200 : arc.mode === "escape" || arc.mode === "buckets" ? 212 : arc.mode === "plinko" ? 186 : 140;
       arc.feed.slice(-1).forEach((f, i) => {
         const age = simTime - f.t0;
         if (age > 1.8) return;
@@ -4651,9 +5028,10 @@ If you want to offset all timestamps of a track such that the first one is zero,
       if (arc.mode === "horde") return hordeScore();
       if (arc.mode === "rps") return rpsScore();
       if (arc.mode === "merge") return mergeScore();
+      if (arc.mode === "conquest") return conquestScore();
       return plinkoScore();
     }
-    const ARC_MAX_T = { weapons: 75, escape: 75, plinko: 70, buckets: 45, swarm: 90, horde: 75, rps: 70, merge: 70 };
+    const ARC_MAX_T = { weapons: 75, escape: 75, plinko: 70, buckets: 45, swarm: 90, horde: 75, rps: 70, merge: 70, conquest: 60 };
 
     function setupSimulation(seed) {
       rng = mulberry32(seed === undefined ? (Math.random() * 4294967296) >>> 0 : seed);
@@ -5583,7 +5961,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
         const boxW = Math.max(280, ctx.measureText(label).width + 48);
         const boxX = CENTER_X - boxW / 2;
         // Telefonda alt kısım (kanal adı/açıklama) kapalı kalır -> yazı arenanın ÜSTÜNDE
-        const boxY = WINNER_BANNER_Y;
+        const boxY = arc && arc.mode === "conquest" ? 206 : WINNER_BANNER_Y;
 
         roundRectPath(ctx, boxX, boxY, boxW, 68, 16);
         ctx.globalAlpha = 0.22;
@@ -5781,6 +6159,11 @@ If you want to offset all timestamps of a track such that the first one is zero,
         rows.push({ size: 46, segs: [{ t: "WHO WINS?", c: "#ffffff", glow: 1 }] });
         const sh = rpsTheme().show.map((id) => countries.find((k) => k.id === id)).filter(Boolean);
         if (sh.length === 3) rows.push({ size: 24, segs: [{ t: sh[0].name, c: sh[0].color, glow: 1 }, { t: "vs", c: "#ffffff", size: 16 }, { t: sh[1].name, c: sh[1].color, glow: 1 }, { t: "vs", c: "#ffffff", size: 16 }, { t: sh[2].name, c: sh[2].color, glow: 1 }] });
+      } else if (m === "conquest") {
+        const S = cqSeries();
+        if (S) { rows.push({ size: 34, segs: [{ t: `⚔️ FIGHT #${S.n}`, c: "#facc15", glow: 1 }] }); rows.push({ size: 16, segs: [{ t: cqSeriesTag(), c: "#ffffff" }] }); }
+        else rows.push({ size: 32, segs: [{ t: "VORONOI CONQUEST", c: "#facc15", glow: 1 }] });
+        if (countries.length === 2) rows.push({ size: 28, segs: [{ t: countries[0].name, c: countries[0].color, glow: 1 }, { t: "VS", c: "#ffffff", size: 20 }, { t: countries[1].name, c: countries[1].color, glow: 1 }] });
       } else if (m === "merge") {
         rows.push({ size: 22, segs: [{ t: "WILL IT MERGE INTO", c: "#ffffff" }] });
         rows.push({ size: 40, segs: [{ t: "THE FINAL FORM? 👑", c: "#facc15", glow: 1 }] });
@@ -5878,6 +6261,14 @@ If you want to offset all timestamps of a track such that the first one is zero,
       }
       if (m === "horde" && arc) return winner === arc.hero ? `💪 1 BALL BEAT ${fmtN(arc.N0)}! · ${fmtN(arc.hero.hp)} HP LEFT` : `🧟 ${fmtN(arc.horde.count)} LEFT · THE ARMY WINS`;
       if (m === "rps" && arc) { const lo = arc.low[winner.id]; return lo && lo.n <= 3 ? `🔥 CAME BACK FROM ${lo.n} vs ${fmtN(lo.others)}!` : `${RP_ITEMS[winner.id].emoji} ALL ${arc.total} ARE ${winner.name} NOW`; }
+      if (m === "conquest" && arc) {
+        const S = cqSeries(), pct = Math.round((100 * winner.count) / arc.total), lo = arc.low && arc.low[winner.id];
+        if (S && S.champ === winner.id) return `👑 ${winner.name} DEFENDS THE TITLE · ${(S.streak | 0) + 1} IN A ROW`;
+        if (S && S.tag === "rematch") return `🔥 REVENGE! ${winner.name} IS THE NEW CHAMPION`;
+        if (S) return `👑 NEW CHAMPION: ${winner.name}`;
+        if (lo && lo.n / arc.total <= 0.3) return `🔥 CAME BACK FROM ${Math.round((100 * lo.n) / arc.total)}%!`;
+        return arc.locked ? `🔒 LOCKED ${pct}% OF THE BOARD` : `⏱ ${pct}% AT THE BUZZER`;
+      }
       if (m === "merge" && arc) return arc.failed ? `❌ OVERFLOW · got to ${winner.name}` : `👑 ${arc.drops} balls dropped · ${Math.round(arc.finalT)}s`;
       if (m === "swarm" && arc) return `🧬 ${winner.count} CLONES LEFT · PEAK ${arc.peak} BALLS`;
       if (m === "buckets" && arc) {
@@ -5907,7 +6298,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       ctx.globalAlpha = Math.min(1, age / 0.3);
       ctx.font = "800 18px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
       const w = Math.min(W - 30, ctx.measureText(txt).width + 36);
-      const h = 40, y = WINNER_BANNER_Y + 80;
+      const h = 40, y = (arc && arc.mode === "conquest" ? 206 : WINNER_BANNER_Y) + 80;
       roundRectPath(ctx, CENTER_X - w / 2, y, w, h, h / 2);
       ctx.fillStyle = "rgba(10,10,10,0.85)";
       ctx.fill();
@@ -5958,7 +6349,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       ctx.scale(back2, back2);
       ctx.globalAlpha = Math.min(1, k2 * 1.5);
       ctx.font = "800 19px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
-      const cmt = arc && arc.mode === "rps" ? "💬 Which one did you pick?" : arc && arc.mode === "merge" ? "💬 Comment the next FINAL FORM!" : isRace() || (arc && arc.mode !== "weapons") ? "💬 Comment your country — it plays next!" : COMMENT_TEXT;
+      const cmt = arc && arc.mode === "conquest" ? `💬 Who should fight ${winner.name} next?` : arc && arc.mode === "rps" ? "💬 Which one did you pick?" : arc && arc.mode === "merge" ? "💬 Comment the next FINAL FORM!" : isRace() || (arc && arc.mode !== "weapons") ? "💬 Comment your country — it plays next!" : COMMENT_TEXT;
       const w2 = ctx.measureText(cmt).width + 40;
       const h2 = 44;
       roundRectPath(ctx, -w2 / 2, -h2 / 2, w2, h2, h2 / 2);
@@ -5997,7 +6388,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
     function drawHud() {
       const shown = winner ? winnerTime : simTime;
       drawPill(shown.toFixed(1).padStart(4, "0") + "s", 22, 22, false, "#e5e5e5");
-      drawPill(hudRightText(), W - 22, 22, true, "#b5b5b5");
+      if (!(arc && arc.mode === "conquest" && cqSeries())) drawPill(hudRightText(), W - 22, 22, true, "#b5b5b5");
       if (isTerritory()) drawTerritoryBar();
       if (settings.mode === "data" && !winner) {
         const S = STATS[settings.stat];
@@ -6225,7 +6616,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
     function generateMatch(force) {
       const t0 = performance.now();
       let best = null, bestScore = Infinity, tries = 0, bestEnd = 0, bestHook = null;
-      const budget = settings.mode === "rps" ? 3500 : settings.mode === "merge" ? 2500 : GEN_TIME_BUDGET;
+      const budget = settings.mode === "rps" ? 3500 : settings.mode === "merge" || settings.mode === "conquest" ? 3000 : GEN_TIME_BUDGET;
       while (performance.now() - t0 < budget) {
         const seed = (Math.random() * 4294967296) >>> 0;
         const sc = scoreMatch(seed, force, bestScore);
@@ -6326,7 +6717,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
     const nice = (n) => (n.length <= 3 ? n : n.split(" ").map((w) => w.charAt(0) + w.slice(1).toLowerCase().replace(/\u0307/g, "")).join(" "));
     function overlayTitleText() {
       const T = { race: "COUNTRY RACE 🏁", streak: "UNDEFEATED STREAK 🔥", onevsn: "1 VS N", classic: "COUNTRY BATTLE", teams: "TEAM BATTLE", data: "REAL DATA BATTLE", tournament: "COUNTRY WORLD CUP",
-        rivalry: "RIVALRY SERIES", empires: "EMPIRE BATTLE", territory: "TERRITORY WAR", weapons: "WEAPON DUEL ⚔️", escape: "ESCAPE THE RINGS 🌀", plinko: "PLINKO ELIMINATION 🎯", buckets: "COUNTRY BUCKETS 🪣", swarm: "CLONE WARS 🧬", horde: `1 VS ${fmtN(hordeSize())} 🤯`, rps: rpsTheme().label.toUpperCase(), merge: "FINAL FORM? 👑" }[settings.mode];
+        rivalry: "RIVALRY SERIES", empires: "EMPIRE BATTLE", territory: "TERRITORY WAR", weapons: "WEAPON DUEL ⚔️", escape: "ESCAPE THE RINGS 🌀", plinko: "PLINKO ELIMINATION 🎯", buckets: "COUNTRY BUCKETS 🪣", swarm: "CLONE WARS 🧬", horde: `1 VS ${fmtN(hordeSize())} 🤯`, rps: rpsTheme().label.toUpperCase(), merge: "FINAL FORM? 👑", conquest: "VORONOI CONQUEST ⚔️" }[settings.mode];
       return (settings.superpowers && settings.mode !== "territory" && settings.mode !== "race" && !isArcade() ? "⚡ " : "") + T;
     }
     function lineupText() {
@@ -6371,6 +6762,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       else if (m === "buckets") txt += "<br />Most balls in the bucket wins";
       else if (m === "swarm") txt += "<br />Every bounce = +1 clone · last color standing";
       else if (m === "horde") txt += `<br />1 ball vs an army of ${fmtN(hordeSize())}`;
+      else if (m === "conquest") txt += "<br />Lasers capture cells · lock 88% of the board to win";
       else if (m !== "data") txt += "<br />Last one standing wins";
       return txt;
     }
@@ -6393,6 +6785,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       if (m === "escape") return "Six rotating rings with one gap each. Balls can fall back through gaps. Each bounce plays the next note of the melody.";
       if (m === "horde") return `First country = the lone ball (starts ×${HD_POWER0}, +${HD_POWER_STEP} per pop). Second country = the army in numbered stacks. Popping a stack costs stack ÷ power HP. Stacks grow +${Math.round((HD_GROW - 1) * 100)}% per wall bounce until ${HD_GROW_T}s, then the arena shrinks.`;
       if (m === "rps") return `Every item chases what it beats and runs from what beats it. A hit converts the loser, so the total never changes. The match generator prefers real comebacks (the winner drops to 1). Flashback hook: the video opens on that moment, then rewinds.`;
+      if (m === "conquest") return `Each country has a fighter with its own ability (ricochet: longer laser, splitter: +1 fighter every 4 hits, rapid: faster fire, bomber: bigger blast). A shot that takes 3+ cells is a hit and levels the ability up. Owning ${Math.round(CQ_LOCK * 100)}% locks the board; at ${CQ_TIME}s the bigger side wins. The automatic series (FIGHT #N, rematch + BUFF) is set by the generator.`;
       if (m === "merge") return `Balls drop through the tube. Two of the same country merge into the next one in the chain; two of the last merge into the FINAL FORM. If the circle clogs up it overflows. Winner switch = the final form.`;
       if (m === "swarm") return `Each wall bounce clones the ball (max ${SW_CAP_ALL} balls in total). Different countries pop on contact. Cloning stops at ${SW_STOP_T}s, then the arena shrinks.`;
       if (m === "buckets") return "380 balls rain from the sky in random bursts and bump into each other. Bucket order is random every match; a tie is never picked.";
@@ -6718,7 +7111,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       for (const c of list) f += FLAG_TEXT[c.id] ? ` ${flagEmoji(c.id)} ` : flagEmoji(c.id);
       return f.replace(/\s+/g, " ").trim();
     }
-    const MODE_TAGS = { classic: "", teams: "", data: "#data", tournament: "#tournament", rivalry: "#rivalry", empires: "#empires #history", territory: "#territory", streak: "#undefeated", onevsn: "#underdog", race: "#marblerace #race", weapons: "#weaponballs #battle", escape: "#escape #satisfying", plinko: "#plinko #satisfying", buckets: "#plinko #satisfying", swarm: "#clones #satisfying", horde: "#satisfying", rps: "#satisfying", merge: "#merge #satisfying" };
+    const MODE_TAGS = { classic: "", teams: "", data: "#data", tournament: "#tournament", rivalry: "#rivalry", empires: "#empires #history", territory: "#territory", streak: "#undefeated", onevsn: "#underdog", race: "#marblerace #race", weapons: "#weaponballs #battle", escape: "#escape #satisfying", plinko: "#plinko #satisfying", buckets: "#plinko #satisfying", swarm: "#clones #satisfying", horde: "#satisfying", rps: "#satisfying", merge: "#merge #satisfying", conquest: "#voronoi #battle" };
     function buildTitle(lineup) {
       const m = settings.mode;
       const sp = settings.superpowers && m !== "territory" && m !== "race" && !isArcade(m);
@@ -6776,6 +7169,11 @@ If you want to offset all timestamps of a track such that the first one is zero,
         const T = rpsTheme(), sh = T.show.map((id) => `${RP_ITEMS[id].emoji} ${nice(RP_ITEMS[id].name)}`).join(" vs ");
         return `Who wins? ${sh} (${rpsSize()} each) #shorts #satisfying #simulation ${T.tag} #whowins`;
       }
+      if (m === "conquest" && lineup.length === 2) {
+        const S = cqSeries(), A = name(lineup[0].id), B = name(lineup[1].id);
+        const tagT = !S ? "" : S.tag === "rematch" ? " — REMATCH 🔥" : S.tag === "first" ? " — Round 1" : " — New contender";
+        return `${S ? `FIGHT ${S.n} ⚔️ ` : "Voronoi Conquest ⚔️ "}${A} vs ${B}${tagT} ${ask} ${flagsText([lineup[0]])} 🆚 ${flagsText([lineup[1]])} ${tail}${duoTags}`;
+      }
       if (m === "merge") {
         const fin = lineup[lineup.length - 1];
         return `Will it merge into the FINAL FORM? 👑 ${flagsText(lineup.slice(0, -1))} ➡️ ${flagsText([fin])} ${tail} ${countryTag(fin.id)}`;
@@ -6806,6 +7204,13 @@ If you want to offset all timestamps of a track such that the first one is zero,
       if (m === "escape") d += "\r\n\r\nEscape the rings: every ball bounces through rotating rings — the first country to break out of the last ring wins. Comment your country and it plays next!";
       if (m === "horde") d += `\r\n\r\n1 vs ${fmtN(hordeSize())}: one ball with ×${HD_POWER0} power against a whole army. Every pop makes the lone ball stronger — but every pop costs HP, and the army grows each time it hits the wall. Comment which country should face 1,000,000 next!`;
       if (m === "rps") d = `${rpsTheme().rule.replace(/^./, (ch) => ch.toUpperCase())}. Every hit converts the loser — the last one standing wins. Comment which one you picked! #shorts #satisfying #simulation`;
+      if (m === "conquest" && countries.length === 2) {
+        const S = cqSeries(), ab = (c) => `${nice(c.name)} = ${CQ_ABIL[c.abil].label} (${CQ_ABIL[c.abil].desc.toLowerCase()})`;
+        d = `Voronoi Conquest: ${ab(countries[0])} · ${ab(countries[1])}. Lasers capture cells — lock ${Math.round(CQ_LOCK * 100)}% of the board to win.`;
+        if (S && S.tag === "rematch") { const r = S.a === S.champ ? S.b : S.a; d += ` ${nice(ALL_BY_ID[r].name)} lost the last fight and came back stronger (BUFF +${cqBuff(r)}). Rematch!`; }
+        else if (S && S.champ) d += ` ${nice(ALL_BY_ID[S.champ].name)} is the champion${S.streak > 1 ? ` (${S.streak} wins in a row)` : ""}.`;
+        d += `\r\n\r\nComment who should fight next! #countryballs #voronoi #simulation #shorts`;
+      }
       if (m === "merge") d += "\r\n\r\nMerge: two balls of the same country merge into the next, bigger one. Can the drops reach the FINAL FORM before the circle overflows? Comment which country should be the next final form!";
       if (m === "swarm") d += "\r\n\r\nClone wars: every time a ball hits the wall it clones itself. Different countries pop each other on contact — the last color standing wins. Comment your country and it fights next!";
       if (m === "buckets") d += "\r\n\r\nCountry buckets: 380 balls rain from the sky and bounce through the pegs — the country whose bucket collects the most balls wins. Comment your country and it gets a bucket next!";

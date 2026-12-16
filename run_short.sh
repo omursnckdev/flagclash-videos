@@ -7,10 +7,19 @@ REMOTE="https://github.com/omursnckdev/flagclash-videos"
 OUT="/tmp/flagclash_$(date +%s)"
 mkdir -p "$OUT"
 python3 -c "import playwright" 2>/dev/null || pip install --quiet --break-system-packages playwright >/dev/null
-if ! python3 "$REPO_DIR/gen_short.py" --studio "$REPO_DIR/studio.html" --out "$OUT" > "$OUT/result.json" 2> "$OUT/stderr.txt"; then
+# Voronoi Conquest serisinin durumu (FIGHT #N, şampiyon, rövanş): depodaki "series" dalında series.json
+git -C "$REPO_DIR" fetch -q --depth 1 origin series 2>/dev/null && git -C "$REPO_DIR" show FETCH_HEAD:series.json > "$OUT/series_in.json" 2>/dev/null || echo '{}' > "$OUT/series_in.json"
+if ! python3 "$REPO_DIR/gen_short.py" --studio "$REPO_DIR/studio.html" --out "$OUT" --series-state "$OUT/series_in.json" --series-out "$OUT/series_out.json" > "$OUT/result.json" 2> "$OUT/stderr.txt"; then
   echo "GENERATION_FAILED"; cat "$OUT/result.json"; tail -20 "$OUT/stderr.txt"; exit 1
 fi
 FILE=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['file'])" "$OUT/result.json")
+# Seri dövüşüyse güncel durumu "series" dalına yaz (tek commit, üzerine yazılır; geçmiş series.json içinde)
+if [ -s "$OUT/series_out.json" ]; then
+  STMP=$(mktemp -d)
+  cp "$OUT/series_out.json" "$STMP/series.json"
+  printf 'Voronoi Conquest serisinin durumu (otomatik). Yönetmek için: python3 series_tool.py show | queue <ÜLKE_KODU> | reset\n' > "$STMP/README.md"
+  ( cd "$STMP" && git init -q -b series && git add -A && git -c user.name="flagclash-bot" -c user.email="flagclash-bot@users.noreply.github.com" commit -qm "series: $(python3 -c "import json;print('fight', json.load(open('series.json'))['fight'])")" && git remote add origin "$REMOTE" && git push -q -f origin series ) || echo "SERIES_STATE_PUSH_FAILED" >&2
+fi
 NAME=$(basename "$FILE")
 # Videoyu tek commit'lik "media" dalına koy (her seferinde üzerine yazılır, depo şişmez)
 THUMB=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('thumbnail') or '')" "$OUT/result.json")
@@ -38,5 +47,6 @@ m = json.load(open(sys.argv[1], encoding="utf-8"))
 m["video_url"] = sys.argv[2]
 m["thumbnail_url"] = sys.argv[3] or None
 json.dump(m, open(sys.argv[1], "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-print(json.dumps({k: m[k] for k in ["summary", "title", "description", "tags", "video_url", "thumbnail_url", "winner", "seconds", "size_mb", "audio"]}, ensure_ascii=False))
+keys = ["summary", "title", "description", "tags", "video_url", "thumbnail_url", "winner", "seconds", "size_mb", "audio"]
+print(json.dumps({**{k: m[k] for k in keys}, **({"series": m["series"]} if m.get("series") else {})}, ensure_ascii=False))
 PY

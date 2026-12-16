@@ -16,6 +16,11 @@ Yeni arcade modları (Aralık 2026): `weapons` (silahlı top düellosu — her v
 
 Flashback hook (rps, merge, swarm, horde): video kazananın en zor anıyla açılır ("1 vs 104 · last paper standing" / "ALMOST FULL ⚠️"), "HOW DID IT GET HERE?" ile ~1,3 sn geri sarılır, sonra maç baştan oynar ve o ana gelince "👀 1 vs 104…" çıkar. Hook her zaman aynı maçtan gelir ve sadece gerçek comeback varsa açılır (gösterilen taraf sonunda gerçekten kazanır). Kapak = hook karesi. Kapatmak için: Studio'da "⏪ Flashback hook" anahtarı ya da ayarlarda `hook: false`. meta.json'da `hook` alanı.
 
+`conquest` — Voronoi Conquest serisi (17 Aralık 2026, Instagram'daki "CRIMSON vs MAGENTA" formatı): mozaik hücreli harita iki ülke arasında bölünür. Her ülkenin yetenek şeklinde bir dövüşçüsü var (içi bayrak) ve lazer atar; lazerin geçtiği hücreler onun olur. Yetenekler: RICOCHET (her isabette lazer uzar, duvardan seker), SPLITTER (her 2 isabette +1 dövüşçü), RAPID (her isabette daha hızlı ateş), BOMBER (her isabette patlama büyür). 3+ hücre alan atış = isabet. 70 maçlık testle dengelendi (her yetenek %40-60 kazanıyor). Üstte kartlar + halat çekme barı (HALF), altta "WHO WINS? A OR B?". Haritanın %88'ini alan kilitler; 26. saniyeden sonra kilit eşiği 44. saniyede %60'a iner, süre bitince çoğunluk kazanır. Comeback hook'u: "19% LEFT · X was almost wiped out".
+- Seri (FIGHT #N): her akşam 21:00 videosu (20:00-22:59 arası çalışma) bir seri dövüşüdür; diğer saatlerde normal rastgele mod. Kazanan şampiyon kalır (👑, galibiyet serisi). Normal dövüşü kaybeden bir sonraki dövüşe +1 BUFF ile rövanşa gelir (her BUFF = 3 isabetlik güçle başlar); rövanştan sonra hep yeni rakip gelir (önce sıra listesi, yoksa izleyici ülkeleri / rastgele). Her ülkenin yeteneği kalıcıdır (karakter).
+- Durum depodaki `series` dalında `series.json` (run_short.sh okur/yazar). Yönetim: `python3 series_tool.py show`, `python3 series_tool.py queue BR ID` (yorumlarda istenen ülkeleri sıraya ekle), `python3 series_tool.py rematch GR`, `python3 series_tool.py reset`.
+- Test: `python3 gen_short.py --out out --series yes --series-state s.json --series-out s2.json`.
+
 Mod payları: 13–27 Aralık 2026 test dönemi boyunca tüm modlar eşit (gen_short.py `ALL_MODES`). Sonra izlenmelere göre yeniden ağırlıklandırılacak.
 
 Tüm modlarda video son 0,6 saniyede ilk kareye geçer (Shorts döngüsü dikişsiz olsun).

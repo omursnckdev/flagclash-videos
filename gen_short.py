@@ -29,13 +29,84 @@ SUPERPOWER_CHANCE = 0.66  # yarış dışındaki modlarda süper güç açık ol
 # Arcade modları: silahlı top düellosu, çemberden kaçış, plinko eleme → kaç ülke (ağırlık)
 ARCADE_COUNTS = {"weapons": {2: 60, 3: 15, 4: 25}, "escape": {5: 20, 6: 45, 8: 35}, "plinko": {6: 40, 7: 40, 8: 20},
                  "buckets": {5: 30, 6: 45, 7: 25}, "swarm": {3: 25, 4: 35, 5: 25, 6: 15}, "horde": {2: 100},
-                 "rps": {3: 100}, "merge": {8: 100}}
+                 "rps": {3: 100}, "merge": {8: 100}, "conquest": {2: 100}}  # conquest yalnız seri saatinde (ALL_MODES'ta yok)
 # 1 vs 100.000 (trend, 16 Aralık 2026): ordunun büyüklüğü (ağırlık)
 HORDE_SIZES = {10000: 15, 50000: 25, 100000: 60}
 # rps (taş-kâğıt-makas) ve merge (final form) — 17 Aralık 2026. rps'te ülke yok → Türkiye/izleyici kazandırma videolarında yok.
 ALL_MODES = ["race", "weapons", "escape", "plinko", "buckets", "swarm", "onevsn", "classic", "teams", "empires", "data", "horde", "rps", "merge"]  # territory çıkarıldı
 FORCED_MODES = [m for m in ALL_MODES if m not in ("teams", "rps")]
 RPS_THEMES = {"rps": 70, "elements": 30}
+
+# ---- Voronoi Conquest serisi (FIGHT #N) — 17 Aralık 2026 ----
+# Her akşam (20:00-22:59 İstanbul çalışması = 21:00 videosu) numaralı bir dövüş. Diğer saatlerde normal rastgele mod.
+# Kural: kazanan şampiyon kalır (👑). Normal bir dövüşü kaybeden, bir sonraki dövüşe +1 BUFF ile rövanşa gelir.
+# Rövanştan sonra her zaman yeni bir rakip gelir (önce series.json "queue" sırası, yoksa izleyici ülkeleri / rastgele).
+# Durum, depodaki "series" dalında series.json olarak tutulur (run_short.sh okur/yazar).
+SERIES_HOURS = (20, 21, 22)
+CQ_ABILS = ["ricochet", "splitter", "rapid", "bomber"]
+SERIES_BUFF_MAX = 4
+
+
+def series_default():
+    return {"fight": 0, "champ": None, "streak": 0, "rematch": None, "abil": {}, "buffs": {}, "queue": [], "history": []}
+
+
+def series_plan(state, rnd, pool_ids):
+    st = {**series_default(), **(state or {})}
+    n = st["fight"] + 1
+    champ = st["champ"] if st["champ"] in pool_ids else None
+    recent = [h.get(k) for h in st["history"][-3:] for k in ("a", "b")]
+    if not champ:
+        a, b, tag = "TR", pick(rnd, {k: v for k, v in FAV_WEIGHTS.items() if k in pool_ids}), "first"
+    elif st.get("rematch") in pool_ids and st["rematch"] != champ:
+        a, b, tag = st["rematch"], champ, "rematch"
+    else:
+        a = None
+        while st["queue"]:
+            q = st["queue"].pop(0)
+            if q in pool_ids and q != champ:
+                a = q
+                break
+        if not a:
+            fav = [k for k in FAV_WEIGHTS if k in pool_ids and k != champ and k not in recent]
+            rest = [k for k in pool_ids if k != champ and k not in recent]
+            a = pick(rnd, {k: FAV_WEIGHTS[k] for k in fav}) if fav and rnd.random() < 0.4 else rnd.choice(rest)
+        b, tag = champ, "new"
+    for me, opp in ((a, b), (b, a)):  # her ülkenin kalıcı yeteneği (ilk geldiğinde rakibinkinden farklı seçilir)
+        if st["abil"].get(me) not in CQ_ABILS:
+            st["abil"][me] = rnd.choice([x for x in CQ_ABILS if x != st["abil"].get(opp)])
+    plan = {"n": n, "tag": tag, "a": a, "b": b, "champ": champ, "streak": st["streak"] if champ else 0,
+            "abil": {a: st["abil"][a], b: st["abil"][b]},
+            "buffs": {a: st["buffs"].get(a, 0), b: st["buffs"].get(b, 0)}}
+    return st, plan
+
+
+def series_after(st, plan, winner):
+    """Dövüş sonucu: şampiyon / seri / rövanş / buff güncelle."""
+    a, b = plan["a"], plan["b"]
+    loser = b if winner == a else a
+    if winner == st.get("champ"):
+        st["streak"] = st.get("streak", 0) + 1
+    else:
+        st["champ"], st["streak"] = winner, 1
+    if plan["tag"] in ("first", "new"):
+        st["rematch"] = loser
+        st["buffs"][loser] = min(SERIES_BUFF_MAX, st["buffs"].get(loser, 0) + 1)
+    else:
+        st["rematch"] = None
+    st["fight"] = plan["n"]
+    st["history"] = (st["history"] + [{"n": plan["n"], "a": a, "b": b, "tag": plan["tag"], "winner": winner,
+                                       "date": time.strftime("%Y-%m-%d %H:%M")}])[-300:]
+    return st
+
+
+def series_slot():
+    try:
+        from zoneinfo import ZoneInfo
+        import datetime
+        return datetime.datetime.now(ZoneInfo("Europe/Istanbul")).hour in SERIES_HOURS
+    except Exception:
+        return False
 RPS_SIZES = {25: 20, 35: 60, 50: 20}
 
 
@@ -100,6 +171,9 @@ def describe(cfg, forced):
     if m == "onevsn": parts.append(f"{cfg['ovn']['hero']} vs {cfg['ovn']['count']} {cfg['ovn']['group']}")
     if m == "teams": parts.append(cfg["preset"])
     if m == "data": parts.append(cfg["stat"])
+    if m == "conquest" and cfg.get("series"):
+        S = cfg["series"]
+        parts.append(f"FIGHT #{S['n']} · {S['a']} vs {S['b']} · {S['tag']}" + (f" · champion {S['champ']}" if S.get("champ") else ""))
     if m == "horde": parts.append(f"1 vs {cfg['hordeSize']:,}")
     elif m == "rps": parts.append(f"{cfg['rpsTheme']} · {cfg['rpsSize']} each")
     elif m == "merge": parts.append("final form")
@@ -204,7 +278,8 @@ def make_tags(title, info, cfg):
              "swarm": ["clone wars", "every bounce", "satisfying", "ball battle"],
              "horde": [f"1 vs {cfg.get('hordeSize', 100000)}", "1 ball vs army", "ball battle", "satisfying"],
              "rps": (["rock paper scissors", "rock paper scissors simulation"] if cfg.get("rpsTheme") != "elements" else ["water vs fire vs grass", "elements battle"]) + ["who wins", "satisfying", "comeback"],
-             "merge": ["merge", "final form", "suika", "satisfying", "merge balls"]}.get(m, [])
+             "merge": ["merge", "final form", "suika", "satisfying", "merge balls"],
+             "conquest": ["voronoi", "voronoi conquest", "territory war", "laser battle", "who wins", "fight", "rematch"]}.get(m, [])
     if m == "rps":  # ülke etiketleri yok
         tags = [t for t in tags if t not in ("countryballs", "country balls", "flags", "countries")]
     if cfg.get("superpowers"): tags.append("superpowers")
@@ -228,6 +303,9 @@ def main():
     ap.add_argument("--timeout", type=int, default=900)
     ap.add_argument("--mode", default=None, help="test için belirli mod (ör. weapons, escape, plinko)")
     ap.add_argument("--fav", default=None, help="test için: bu ülke kazanır (ör. ID)")
+    ap.add_argument("--series", choices=["auto", "yes", "no"], default="auto", help="Voronoi Conquest serisi (auto: 20-22 saatleri)")
+    ap.add_argument("--series-state", default=None, help="series.json (girdi)")
+    ap.add_argument("--series-out", default=None, help="güncellenmiş series.json (çıktı)")
     a = ap.parse_args()
     seed = a.seed if a.seed is not None else int(time.time())
     rnd = random.Random(seed)
@@ -237,9 +315,26 @@ def main():
     if fav is None and a.force_home == "auto" and HOME_SHARE <= roll < HOME_SHARE + FAV_SHARE:
         fav = pick(rnd, FAV_WEIGHTS)
     if fav: forced = False
+    is_series = a.mode is None and (a.series == "yes" or (a.series == "auto" and series_slot())) or a.mode == "conquest" and a.series == "yes"
+    series_state = None
+    if is_series:
+        forced, fav = False, None
+        try:
+            series_state = json.loads(Path(a.series_state).read_text(encoding="utf-8")) if a.series_state and Path(a.series_state).exists() else None
+        except Exception:
+            series_state = None
+    holder = {}
+
+    def builder(pool, presets):
+        if not is_series:
+            return build_config(rnd, forced, pool, presets, a.mode, fav)
+        st, plan = series_plan(series_state, rnd, pool)
+        holder["st"], holder["plan"] = st, plan
+        return {"mode": "conquest", "map": "normal", "superpowers": False, "picks": [], "empirePicks": [],
+                "includeHome": False, "homeWins": False, "favWins": None, "hook": True, "conquestCount": 2, "series": plan}
     out = Path(a.out)
     t0 = time.time()
-    cfg, info, saved, errors = asyncio.run(export(a.studio, out, lambda pool, presets: build_config(rnd, forced, pool, presets, a.mode, fav), a.timeout))
+    cfg, info, saved, errors = asyncio.run(export(a.studio, out, builder, a.timeout))
     result = {"ok": False, "seed": seed, "forced_home": forced, "config": cfg, "summary": describe(cfg, forced),
               "page_errors": errors, "message": info.get("msg")}
     mp4s = [p for p in saved if p.suffix == ".mp4"]
@@ -254,6 +349,11 @@ def main():
             "winner": winner_from_base(info.get("base")),
             "lineup": info.get("lineup"), "seconds": info.get("seconds"), "hook": info.get("hook"),
             "size_mb": round(final.stat().st_size / 1e6, 1), "audio": audio, "render_s": round(time.time() - t0)}
+    if is_series and holder.get("plan") and meta["winner"] in (holder["plan"]["a"], holder["plan"]["b"]):
+        st = series_after(holder["st"], holder["plan"], meta["winner"])
+        meta["series"] = {**holder["plan"], "winner": meta["winner"], "champ_after": st["champ"], "streak_after": st["streak"], "rematch_next": st["rematch"]}
+        if a.series_out:
+            Path(a.series_out).write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
     (out / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(meta, ensure_ascii=False, indent=1))
 

@@ -4436,17 +4436,19 @@ If you want to offset all timestamps of a track such that the first one is zero,
     // Haritanın %88'ini alan kilitler ve kazanır; süre biterse çoğunluk kazanır. Üstte halat çekme barı.
     // Seri (otomatik üretici): FIGHT #N, kaybeden "BUFF" ile rövanşa gelir, kazanan 👑 unvanı taşır.
     const CQ_L = 22, CQ_R = W - 22, CQ_T = 176, CQ_B = 704;
-    const CQ_COLS = 11, CQ_ROWS = 14, CQ_LOCK = 0.88, CQ_LOCK_END = 0.6, CQ_LOCK_T0 = 26, CQ_TIME = 44, CQ_FIGHT_T = 2.6;
-    const CQK = { ric: 9, rap: 0.88, rapStart: 0.8, bomb: 4, bombMax: 90, splitEvery: 2, splitMax: 5, foot: 0, splitCd: 0.2 }; // 70 maçlık testle dengelendi (her yetenek %40-60 kazanır) // denge düğmeleri
+    const CQ_COLS = 11, CQ_ROWS = 15, CQ_LOCK = 0.88, CQ_LOCK_END = 0.6, CQ_LOCK_T0 = 26, CQ_TIME = 44, CQ_FIGHT_T = 2.6;
+    const CQK = { ric: 3.5, rap: 0.82, rapStart: 0.5, bomb: 3, bombMax: 80, splitEvery: 3, splitMax: 4, foot: 0, splitCd: 0.3 }; // 80 maçlık testle dengelendi (her yetenek ~%40-60 kazanır)
     function cqLockAt(t) { const k = Math.max(0, Math.min(1, (t - CQ_LOCK_T0) / (CQ_TIME - CQ_LOCK_T0))); return CQ_LOCK - (CQ_LOCK - CQ_LOCK_END) * k; }
-    const CQ_SPEED = 150, CQ_FR = 17;
+    const CQ_SPEED = 235, CQ_FR = 17;
+    const CQ_RAGE_ON = 0.28, CQ_RAGE_OFF = 0.42; // payı %28'in altına düşen taraf RAGE MODE'a girer (%42'yi geçince biter)
+    const CQ_LASER_LIFE = 0.6;
     const CQ_ABIL = {
       ricochet: { label: "RICOCHET", desc: "LONGER LASER EVERY HIT", shape: 3, stat: (f) => `LASER ${Math.round(f.len)}PX` },
-      splitter: { label: "SPLITTER", desc: "+1 SPLIT EVERY 2 HITS", shape: 5, stat: (f) => `SPLITS ${f.splits}` },
+      splitter: { label: "SPLITTER", desc: "+1 SPLIT EVERY 3 HITS", shape: 5, stat: (f) => `SPLITS ${f.splits}` },
       rapid:    { label: "RAPID",    desc: "FASTER FIRE EVERY HIT", shape: 4, stat: (f) => `FIRE ${f.cd.toFixed(2)}S` },
       bomber:   { label: "BOMBER",   desc: "BIGGER BLAST EVERY HIT", shape: 6, stat: (f) => `BLAST ${Math.round(f.blast)}PX` }
     };
-    const CQ_BASE = { len: 190, cd: 1.15, blast: 34, splits: 0 };
+    const CQ_BASE = { len: 200, cd: 0.72, blast: 34, splits: 0 };
     function cqSeries() {
       const S = settings.series;
       return S && settings.mode === "conquest" && S.a && S.b && ALL_BY_ID[S.a] && ALL_BY_ID[S.b] && S.a !== S.b ? S : null;
@@ -4523,7 +4525,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
         let type = cqAbilOf(c.id);
         if (i === 1 && type === countries[0].abil) { const ks = Object.keys(CQ_ABIL); type = ks[(ks.indexOf(type) + 1 + Math.floor(rng() * 3)) % ks.length]; } // aynı yetenek olmasın
         const buff = cqBuff(c.id);
-        c.abil = type; c.buff = buff; c.hits = 0;
+        c.abil = type; c.buff = buff; c.hits = 0; c.rage = false;
         c.len = CQ_BASE.len; c.cd = CQ_BASE.cd * (type === "rapid" ? CQK.rapStart : 1); c.blast = CQ_BASE.blast; c.splits = 0;
         for (let k = 0; k < buff * 3; k++) cqLevel(c, true); // her BUFF = 3 isabetlik güçle başlar
         cqSpawn(c, i, CENTER_X + (rng() - 0.5) * 160, i === 0 ? CQ_T + 90 : CQ_B - 90);
@@ -4567,8 +4569,8 @@ If you want to offset all timestamps of a track such that the first one is zero,
       const enemy = arc.cells.filter((k) => k.own !== team);
       let ang = Math.atan2(f.vy, f.vx);
       if (enemy.length) { const tg = enemy[Math.floor(rng() * enemy.length)]; ang = Math.atan2(tg.y - f.y, tg.x - f.x) + (rng() - 0.5) * 0.35; }
-      let x = f.x, y = f.y, dx = Math.cos(ang), dy = Math.sin(ang), left = c.abil === "ricochet" ? c.len : CQ_BASE.len;
-      const pts = [[x, y]];
+      let x = f.x, y = f.y, dx = Math.cos(ang), dy = Math.sin(ang), left = (c.abil === "ricochet" ? c.len : CQ_BASE.len) + (c.rage ? 110 : 0);
+      const pts = [[x, y]], hitPts = [];
       let got = 0, last = -1;
       while (left > 0) {
         const st = Math.min(6, left);
@@ -4578,25 +4580,58 @@ If you want to offset all timestamps of a track such that the first one is zero,
         if (y < CQ_T) { y = 2 * CQ_T - y; dy = -dy; pts.push([x, CQ_T]); if (c.abil !== "ricochet") break; }
         if (y > CQ_B) { y = 2 * CQ_B - y; dy = -dy; pts.push([x, CQ_B]); if (c.abil !== "ricochet") break; }
         const k = cqCellAt(x, y);
-        if (k !== last) { got += cqTake(k, team); last = k; }
+        if (k !== last) { const g = cqTake(k, team); if (g) { got += g; hitPts.push(k); } last = k; }
       }
       pts.push([x, y]);
-      if (c.abil === "bomber") {
-        for (let k = 0; k < arc.cells.length; k++) { const s = arc.cells[k]; if ((s.x - x) ** 2 + (s.y - y) ** 2 < c.blast * c.blast) got += cqTake(k, team); }
-        if (!dryRun) { arc.lasers.push({ boom: true, x, y, r: c.blast, color: c.color, t0: simTime }); createParticles(x, y, c.color, 14); }
-        if (got) playSound("boom");
+      const blast = c.abil === "bomber" ? c.blast + (c.rage ? 26 : 0) : c.rage ? 30 : 0; // RAGE: herkesin lazeri patlamayla biter
+      if (blast) {
+        for (let k = 0; k < arc.cells.length; k++) { const s = arc.cells[k]; if ((s.x - x) ** 2 + (s.y - y) ** 2 < blast * blast) { const g = cqTake(k, team); if (g) { got += g; hitPts.push(k); } } }
+        if (!dryRun) arc.lasers.push({ boom: true, x, y, r: blast, color: c.color, t0: simTime });
+        playSound("boom");
       }
-      if (!dryRun) arc.lasers.push({ pts, color: c.color, t0: simTime });
+      if (!dryRun) {
+        arc.lasers.push({ pts, color: c.color, t0: simTime, w: c.rage ? 1.6 : 1 });
+        arc.lasers.push({ flash: true, x: f.x, y: f.y, r: 22, color: c.color, t0: simTime });
+        if (particles.length < 700) {
+          createParticles(x, y, c.color, 10);
+          createParticles(x, y, "#ffffff", 4);
+          for (let i = 0; i < hitPts.length; i += 2) { const s = arc.cells[hitPts[i]]; createParticles(s.x, s.y, c.color, 3); }
+        }
+      }
       if (got >= 3) {
         cqLevel(c, false);
         f.hitT = simTime;
-        if (!dryRun) arcText(`+${got}`, f.x, f.y - 26, c.color, 15, 0.6);
+        if (!dryRun) arcText(`+${got}`, x, y - 18, c.color, Math.min(34, 15 + got * 0.9), 0.7);
       }
-      playMelody(0.06);
+      if (got >= 8) { shakeAmount = Math.max(shakeAmount, Math.min(14, 3 + got * 0.45)); if (!blast) playSound("boom"); }
+      playSound("snap");
+      playMelody(0.05);
+    }
+    // İki rakip dövüşçü çarpışınca: patlama, iki taraf da çevresini alır, sertçe geri sekerler
+    function cqClash(a, b) {
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      for (const f of [a, b]) for (let k = 0; k < arc.cells.length; k++) { const s = arc.cells[k]; if ((s.x - f.x) ** 2 + (s.y - f.y) ** 2 < 42 * 42) cqTake(k, f.team); }
+      a.clashT = b.clashT = simTime;
+      if (!dryRun) {
+        arc.lasers.push({ boom: true, x: mx, y: my, r: 62, color: "#ffffff", t0: simTime });
+        if (particles.length < 700) { createParticles(mx, my, a.c.color, 18); createParticles(mx, my, b.c.color, 18); createParticles(mx, my, "#ffffff", 10); }
+        arcText("CLASH!", mx, my - 30, "#ffffff", 22, 0.7);
+      }
+      shakeAmount = Math.max(shakeAmount, 10);
+      playSound("clang"); playSound("boom");
     }
     function conquestStep(dt) {
       const t = simTime, fight = t >= CQ_FIGHT_T && !winner;
-      const tempo = 1 + Math.max(0, t - 15) / 30; // sona doğru hızlanır
+      const tempo = 1 + Math.max(0, t - 12) / 22; // sona doğru iyice hızlanır
+      if (fight) for (const c of countries) { // RAGE MODE: köşeye sıkışan taraf öfkelenir (daha hızlı ateş, uzun lazer, patlamalı vuruş)
+        const sh = c.count / arc.total;
+        if (!c.rage && sh < CQ_RAGE_ON) {
+          c.rage = true; c.rageT = t;
+          arcFeed(`🔥 ${c.name} RAGE MODE`, c.color);
+          if (!dryRun) { const fs = arc.fighters.filter((f) => f.c === c); for (const f of fs) { createParticles(f.x, f.y, "#f97316", 20); arcText("RAGE!", f.x, f.y - 30, "#f97316", 24, 0.9); } }
+          shakeAmount = Math.max(shakeAmount, 12); playSound("power"); playSound("boom");
+        } else if (c.rage && sh > CQ_RAGE_OFF) c.rage = false;
+      }
       for (const f of arc.fighters) {
         if (t >= CQ_FIGHT_T) { f.x += f.vx * dt * tempo; f.y += f.vy * dt * tempo; }
         f.rot += dt * 1.6;
@@ -4606,7 +4641,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
         if (f.y > CQ_B - CQ_FR) { f.y = CQ_B - CQ_FR; f.vy = -Math.abs(f.vy); }
         if (fight) {
           if (CQK.foot) cqTake(cqCellAt(f.x, f.y), f.team); // ayak izi: üstünden geçtiği hücre de onun
-          if (t >= f.next) { cqFire(f); f.next = t + (f.c.cd * (f.c.abil === "splitter" ? 1 + CQK.splitCd * f.c.splits : 1)) / tempo * (0.85 + rng() * 0.3); }
+          if (t >= f.next) { cqFire(f); f.next = t + (f.c.cd * (f.c.abil === "splitter" ? 1 + CQK.splitCd * f.c.splits : 1) * (f.c.rage ? 0.55 : 1)) / tempo * (0.85 + rng() * 0.3); }
         }
       }
       for (let i = 0; i < arc.fighters.length; i++) for (let j = i + 1; j < arc.fighters.length; j++) {
@@ -4615,11 +4650,13 @@ If you want to offset all timestamps of a track such that the first one is zero,
         const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
         a.x -= nx * (md - d) / 2; a.y -= ny * (md - d) / 2; b.x += nx * (md - d) / 2; b.y += ny * (md - d) / 2;
         if (vn < 0) { a.vx += vn * nx; a.vy += vn * ny; b.vx -= vn * nx; b.vy -= vn * ny; }
+        if (a.team !== b.team && fight && t - (a.clashT || -9) > 0.6 && t - (b.clashT || -9) > 0.6) cqClash(a, b);
       }
       for (const c of arc.cells) if (c.flash > 0) c.flash -= dt * 2.5;
-      if (!dryRun) arc.lasers = arc.lasers.filter((l) => t - l.t0 < 0.45);
+      if (!dryRun) arc.lasers = arc.lasers.filter((l) => t - l.t0 < CQ_LASER_LIFE);
+      for (const f of arc.fighters) { const v = Math.hypot(f.vx, f.vy) || 1; f.vx *= CQ_SPEED / v; f.vy *= CQ_SPEED / v; }
       cqCount();
-      arcTrackLow(CQ_FIGHT_T + 1);
+      arcTrackLow(10); // comeback anı maçın içinde olsun (ilk saniyelerdeki dengesiz başlangıç sayılmaz)
       if (!winner) {
         const [A, B] = countries;
         arcTrackLeader(A.count > B.count ? A.id : B.id, dt);
@@ -4637,7 +4674,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       let p = Math.max(0, 30 - winnerTime) + Math.max(0, winnerTime - CQ_TIME - 0.5) * 2;
       p += Math.max(0, 2 - arc.leadChanges) * 1.2;
       p += Math.max(0, lowShare - 0.3) * 16;         // comeback: kazanan bir ara %30'un altına düşsün (hook açılsın)
-      if (settings.hook !== false && !arcHook()) p += 0.6; // hook'suz maç "mükemmel" sayılmasın
+      if (settings.hook !== false && !arcHook()) p += 3; // comeback'siz (hook'suz) maçı neredeyse hiç seçme
       return p;
     }
     function cqShapePath(n, x, y, r, rot) {
@@ -4669,23 +4706,38 @@ If you want to offset all timestamps of a track such that the first one is zero,
       ctx.strokeStyle = "rgba(255,255,255,0.75)"; ctx.lineWidth = 2;
       ctx.strokeRect(CQ_L, CQ_T, CQ_R - CQ_L, CQ_B - CQ_T);
       // lazerler
+      ctx.lineCap = "round";
       for (const l of arc.lasers) {
-        const a = 1 - (simTime - l.t0) / 0.45;
+        const a = 1 - (simTime - l.t0) / CQ_LASER_LIFE;
         if (a <= 0) continue;
-        ctx.globalAlpha = a;
-        if (l.boom) {
-          ctx.strokeStyle = l.color; ctx.lineWidth = 3; ctx.shadowColor = l.color; ctx.shadowBlur = 16;
-          ctx.beginPath(); ctx.arc(l.x, l.y, l.r * (1.15 - 0.15 * a), 0, Math.PI * 2); ctx.stroke();
+        if (l.boom || l.flash) {
+          const k = 1 - a, rr = l.r * (l.flash ? 0.6 + 0.6 * k : 0.35 + 0.95 * Math.sqrt(k));
+          ctx.globalAlpha = Math.min(1, a * 1.4);
+          const g = ctx.createRadialGradient(l.x, l.y, 0, l.x, l.y, rr);
+          g.addColorStop(0, "rgba(255,255,255,0.95)"); g.addColorStop(0.35, l.color); g.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(l.x, l.y, rr, 0, Math.PI * 2); ctx.fill();
+          if (l.boom) { ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 3 * a; ctx.beginPath(); ctx.arc(l.x, l.y, rr * 1.12, 0, Math.PI * 2); ctx.stroke(); }
           continue;
         }
+        const w = l.w || 1;
         ctx.beginPath(); l.pts.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
-        ctx.strokeStyle = l.color; ctx.lineWidth = 6; ctx.shadowColor = l.color; ctx.shadowBlur = 18; ctx.stroke();
-        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.shadowBlur = 0; ctx.stroke();
+        ctx.globalAlpha = a * 0.35; ctx.strokeStyle = l.color; ctx.lineWidth = 18 * w * (0.6 + 0.4 * a); ctx.stroke();
+        ctx.globalAlpha = a; ctx.lineWidth = 7 * w; ctx.shadowColor = l.color; ctx.shadowBlur = 22; ctx.stroke();
+        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2.6 * w; ctx.shadowBlur = 0; ctx.stroke();
       }
       ctx.globalAlpha = 1; ctx.shadowBlur = 0;
       // dövüşçüler: yeteneğin şekli, içi bayrak
       for (const f of arc.fighters) {
         const n = CQ_ABIL[f.c.abil].shape, pulse = simTime - f.hitT < 0.25 ? 1.18 : 1;
+        if (f.c.rage && !winner) { // öfke aurası
+          const q = 0.5 + 0.5 * Math.sin(simTime * 18 + f.x);
+          ctx.save();
+          ctx.globalAlpha = 0.55 + 0.35 * q;
+          const g = ctx.createRadialGradient(f.x, f.y, CQ_FR * 0.6, f.x, f.y, CQ_FR * 2.6);
+          g.addColorStop(0, "rgba(255,170,40,0.9)"); g.addColorStop(1, "rgba(255,60,0,0)");
+          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(f.x, f.y, CQ_FR * 2.6, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
         ctx.save();
         cqShapePath(n, f.x, f.y, CQ_FR * 1.25 * pulse, f.rot);
         ctx.shadowColor = f.c.color; ctx.shadowBlur = 16;
@@ -4733,7 +4785,8 @@ If you want to offset all timestamps of a track such that the first one is zero,
         const tw = ctx.measureText(A.label).width + 10;
         roundRectPath(ctx, x + 42, top + 26, tw, 14, 4); ctx.fillStyle = c.color; ctx.fill();
         ctx.fillStyle = "#0a0a0a"; ctx.fillText(A.label, x + 47, top + 33.5);
-        if (c.buff) { ctx.fillStyle = "#facc15"; ctx.fillText(`⬆ BUFF +${c.buff}`, x + 48 + tw, top + 33.5); }
+        if (c.rage && !winner) { ctx.font = `900 10px ${UI_FONT}`; ctx.fillStyle = "#f97316"; ctx.fillText("🔥 RAGE", x + 48 + tw, top + 33.5); }
+        else if (c.buff) { ctx.fillStyle = "#facc15"; ctx.fillText(`⬆ BUFF +${c.buff}`, x + 48 + tw, top + 33.5); }
         ctx.font = `700 9.5px ui-monospace, Menlo, Consolas, monospace`; ctx.fillStyle = "#d4d4d4";
         ctx.fillText(A.desc, x + 10, top + 50, w - 20);
         ctx.restore();

@@ -17,7 +17,7 @@ FAV_SHARE = 0.15
 FAV_WEIGHTS = {"ID": 30, "BR": 12, "VN": 12, "MX": 10, "DE": 10, "AZ": 10, "IN": 8, "MY": 8}
 # Ülke kazandırılabilen modlar (imparatorluk: ülke yok, data: her ülkenin verisi yok, teams: takım kazanır)
 # territory çıkarıldı (14 Aralık 2026, Ömür: izlenmesi çok düşük)
-FAV_MODES = ["race", "weapons", "escape", "plinko", "buckets", "swarm", "classic", "onevsn", "horde"]
+FAV_MODES = ["race", "weapons", "escape", "plinko", "buckets", "swarm", "classic", "onevsn", "horde", "merge"]
 
 
 def pick(rnd, weights):
@@ -28,11 +28,15 @@ def pick(rnd, weights):
 SUPERPOWER_CHANCE = 0.66  # yarış dışındaki modlarda süper güç açık olma olasılığı
 # Arcade modları: silahlı top düellosu, çemberden kaçış, plinko eleme → kaç ülke (ağırlık)
 ARCADE_COUNTS = {"weapons": {2: 60, 3: 15, 4: 25}, "escape": {5: 20, 6: 45, 8: 35}, "plinko": {6: 40, 7: 40, 8: 20},
-                 "buckets": {5: 30, 6: 45, 7: 25}, "swarm": {3: 25, 4: 35, 5: 25, 6: 15}, "horde": {2: 100}}
+                 "buckets": {5: 30, 6: 45, 7: 25}, "swarm": {3: 25, 4: 35, 5: 25, 6: 15}, "horde": {2: 100},
+                 "rps": {3: 100}, "merge": {8: 100}}
 # 1 vs 100.000 (trend, 16 Aralık 2026): ordunun büyüklüğü (ağırlık)
 HORDE_SIZES = {10000: 15, 50000: 25, 100000: 60}
-ALL_MODES = ["race", "weapons", "escape", "plinko", "buckets", "swarm", "onevsn", "classic", "teams", "empires", "data", "horde"]  # territory çıkarıldı
-FORCED_MODES = [m for m in ALL_MODES if m != "teams"]
+# rps (taş-kâğıt-makas) ve merge (final form) — 17 Aralık 2026. rps'te ülke yok → Türkiye/izleyici kazandırma videolarında yok.
+ALL_MODES = ["race", "weapons", "escape", "plinko", "buckets", "swarm", "onevsn", "classic", "teams", "empires", "data", "horde", "rps", "merge"]  # territory çıkarıldı
+FORCED_MODES = [m for m in ALL_MODES if m not in ("teams", "rps")]
+RPS_THEMES = {"rps": 70, "elements": 30}
+RPS_SIZES = {25: 20, 35: 60, 50: 20}
 
 
 def build_config(rnd, forced, pool_ids, presets, force_mode=None, fav=None):
@@ -44,7 +48,7 @@ def build_config(rnd, forced, pool_ids, presets, force_mode=None, fav=None):
         mode = force_mode
     battle_map = pick(rnd, {"normal": 40, "shrink": 15, "blackhole": 15, "spinners": 15, "portals": 15})
     cfg = {"mode": mode, "map": "normal", "superpowers": False, "picks": [], "empirePicks": [],
-           "includeHome": True, "homeWins": False}
+           "includeHome": True, "homeWins": False, "hook": True}  # hook: kazananın en zor anıyla aç + geri sar (destekleyen modlarda)
     home_on = forced or rnd.random() < 0.6
     cfg["favWins"] = None
     if mode == "race":
@@ -76,6 +80,8 @@ def build_config(rnd, forced, pool_ids, presets, force_mode=None, fav=None):
         cfg[mode + "Count"] = pick(rnd, ARCADE_COUNTS[mode])
         if mode == "horde":
             cfg["hordeSize"] = pick(rnd, HORDE_SIZES)
+        if mode == "rps":
+            cfg.update(rpsTheme=pick(rnd, RPS_THEMES), rpsSize=pick(rnd, RPS_SIZES), includeHome=False, homeWins=False)
     if fav:  # izleyici ülkesi kazanır: seçimlere eklenir, Türkiye kazanmaya zorlanmaz
         cfg["favWins"] = fav  # (onevsn'de Studio bunu yok sayar; kahraman zaten kazanır)
         if mode == "onevsn":
@@ -95,6 +101,8 @@ def describe(cfg, forced):
     if m == "teams": parts.append(cfg["preset"])
     if m == "data": parts.append(cfg["stat"])
     if m == "horde": parts.append(f"1 vs {cfg['hordeSize']:,}")
+    elif m == "rps": parts.append(f"{cfg['rpsTheme']} · {cfg['rpsSize']} each")
+    elif m == "merge": parts.append("final form")
     elif m in ARCADE_COUNTS:
         n = cfg[m + "Count"]
         parts.append("1v1 duel" if m == "weapons" and n == 2 else f"{n} countries")
@@ -151,6 +159,7 @@ async def export(studio, out, cfg_builder, timeout_s):
             desc: lastFiles ? lastFiles.desc : null,
             base: lastFiles ? lastFiles.base : null,
             seconds: lastExport ? lastExport.seconds : null,
+            hook: lastExport ? lastExport.hook : null,
             winner: winner ? winner.name : null,
             lineup: countries.map(c => c.name)
         })""")
@@ -193,7 +202,11 @@ def make_tags(title, info, cfg):
              "plinko": ["plinko", "galton board", "satisfying"],
              "buckets": ["plinko", "galton board", "satisfying", "bucket race"],
              "swarm": ["clone wars", "every bounce", "satisfying", "ball battle"],
-             "horde": [f"1 vs {cfg.get('hordeSize', 100000)}", "1 ball vs army", "ball battle", "satisfying"]}.get(m, [])
+             "horde": [f"1 vs {cfg.get('hordeSize', 100000)}", "1 ball vs army", "ball battle", "satisfying"],
+             "rps": (["rock paper scissors", "rock paper scissors simulation"] if cfg.get("rpsTheme") != "elements" else ["water vs fire vs grass", "elements battle"]) + ["who wins", "satisfying", "comeback"],
+             "merge": ["merge", "final form", "suika", "satisfying", "merge balls"]}.get(m, [])
+    if m == "rps":  # ülke etiketleri yok
+        tags = [t for t in tags if t not in ("countryballs", "country balls", "flags", "countries")]
     if cfg.get("superpowers"): tags.append("superpowers")
     for n in info.get("lineup") or []:
         tags.append(n.lower().replace("\u0307", ""))
@@ -239,7 +252,7 @@ def main():
     meta = {**result, "ok": True, "file": str(final), "thumbnail": next((str(p) for p in saved if p.suffix == ".png"), None),
             "title": title, "description": info["desc"], "tags": make_tags(title, info, cfg),
             "winner": winner_from_base(info.get("base")),
-            "lineup": info.get("lineup"), "seconds": info.get("seconds"),
+            "lineup": info.get("lineup"), "seconds": info.get("seconds"), "hook": info.get("hook"),
             "size_mb": round(final.stat().st_size / 1e6, 1), "audio": audio, "render_s": round(time.time() - t0)}
     (out / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(meta, ensure_ascii=False, indent=1))

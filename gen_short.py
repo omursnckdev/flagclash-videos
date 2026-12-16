@@ -43,7 +43,10 @@ RPS_THEMES = {"rps": 70, "elements": 30}
 # Rövanştan sonra her zaman yeni bir rakip gelir (önce series.json "queue" sırası, yoksa izleyici ülkeleri / rastgele).
 # Durum, depodaki "series" dalında series.json olarak tutulur (run_short.sh okur/yazar).
 SERIES_HOURS = (20, 21, 22)
-CQ_ABILS = ["ricochet", "splitter", "spread", "bomber"]
+CQ_ABILS = ["ricochet", "splitter", "spread", "bomber", "comet", "wave"]
+# Serinin 6 ana ülkesi ve imza yetenekleri (Studio'daki CQ_ROSTER ile aynı). Rakiplerin çoğu bu kadrodan gelir.
+SERIES_ROSTER = {"TR": "ricochet", "ID": "splitter", "BR": "spread", "VN": "bomber", "MX": "comet", "DE": "wave"}
+ROSTER_SHARE = 0.75
 SERIES_BUFF_MAX = 4
 
 
@@ -57,7 +60,7 @@ def series_plan(state, rnd, pool_ids):
     champ = st["champ"] if st["champ"] in pool_ids else None
     recent = [h.get(k) for h in st["history"][-3:] for k in ("a", "b")]
     if not champ:
-        a, b, tag = "TR", pick(rnd, {k: v for k, v in FAV_WEIGHTS.items() if k in pool_ids}), "first"
+        a, b, tag = "TR", rnd.choice([k for k in SERIES_ROSTER if k != "TR" and k in pool_ids]), "first"
     elif st.get("rematch") in pool_ids and st["rematch"] != champ:
         a, b, tag = st["rematch"], champ, "rematch"
     else:
@@ -68,16 +71,21 @@ def series_plan(state, rnd, pool_ids):
                 a = q
                 break
         if not a:
+            roster = [k for k in SERIES_ROSTER if k in pool_ids and k != champ and k not in recent[-2:]]
             fav = [k for k in FAV_WEIGHTS if k in pool_ids and k != champ and k not in recent]
             rest = [k for k in pool_ids if k != champ and k not in recent]
-            a = pick(rnd, {k: FAV_WEIGHTS[k] for k in fav}) if fav and rnd.random() < 0.4 else rnd.choice(rest)
+            r = rnd.random()
+            a = rnd.choice(roster) if roster and r < ROSTER_SHARE else pick(rnd, {k: FAV_WEIGHTS[k] for k in fav}) if fav and r < ROSTER_SHARE + 0.1 else rnd.choice(rest)
         b, tag = champ, "new"
     for me, opp in ((a, b), (b, a)):  # her ülkenin kalıcı yeteneği (ilk geldiğinde rakibinkinden farklı seçilir)
-        if st["abil"].get(me) not in CQ_ABILS:
+        if me in SERIES_ROSTER:
+            st["abil"][me] = SERIES_ROSTER[me]
+        elif st["abil"].get(me) not in CQ_ABILS:
             st["abil"][me] = rnd.choice([x for x in CQ_ABILS if x != st["abil"].get(opp)])
     plan = {"n": n, "tag": tag, "a": a, "b": b, "champ": champ, "streak": st["streak"] if champ else 0,
             "abil": {a: st["abil"][a], b: st["abil"][b]},
-            "buffs": {a: st["buffs"].get(a, 0), b: st["buffs"].get(b, 0)}}
+            "buffs": {a: st["buffs"].get(a, 0), b: st["buffs"].get(b, 0)},
+            "force": rnd.choice([a, b])}  # yazı-tura: üretici bu tarafın comeback'le kazandığı maçı arar (bulamazsa doğal sonuç)
     return st, plan
 
 

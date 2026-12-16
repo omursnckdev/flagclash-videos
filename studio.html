@@ -1735,7 +1735,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
     // Kim kazanmak zorunda? (maç üretici bunu sağlar)
     function forceTarget() {
       const m = settings.mode;
-      if (m === "conquest" && cqSeries()) return null; // seri: kazanan serbest (üretici heyecanlı maçı seçer)
+      if (m === "conquest" && cqSeries()) { const S = cqSeries(); return S.force && (S.force === S.a || S.force === S.b) ? { id: S.force } : null; } // seri: üretici yazı-tura ile kazananı seçer (comeback'li maç aranır)
       if (m === "rps") return null; // ülke yok: kazanan serbest, üretici comeback'i seçer
       if (m === "teams") return settings.force === "A" || settings.force === "B" ? { team: settings.force } : null;
       if (m === "onevsn") return settings.ovn.force === "hero" ? { team: "A" } : settings.ovn.force === "rest" ? { team: "B" } : null;
@@ -4447,15 +4447,22 @@ If you want to offset all timestamps of a track such that the first one is zero,
     const CQ_SPEED = 235, CQ_FR = 17, CQ_UR = 10, CQ_MAX_UNITS = 90;
     const CQ_RAGE_ON = 0.15, CQ_RAGE_OFF = 0.38; // LAST STAND: %15'in altı (kilitleri bile kırar), %38'i geçince biter
     const CQ_LASER_LIFE = 0.32;
+    const CQ_COMET_SPEED = 560, CQ_WAVE_SPEED = 620;
     const CQ_FINAL_CD = 5, CQ_FINAL_COUNT = 2.2; // son 5 sn geri sayım, sonra 2,2 sn'lik FINAL COUNT (kilitler sayılır)
-    const CQK = { ric: 55, spread: 2, bomb: 12, split: 9, cd: 0.34, len: 230, blast0: 55, spreadLen: 1.6, fan: 0.09, hold: 3.5, speed: 470, tempoK: 18, holdT0: 10, holdT1: 34, holdEnd: 0.5, bombCd: 0.55 }; // hızlı sürüm, 40 maçlık testle dengelendi (yetenekler %37-63, maçların ~%68'inde kazanan %10'un altına düşüp geri dönüyor)
+    const CQK = { ric: 55, spread: 2, bomb: 12, split: 9, cd: 0.34, len: 230, blast0: 55, spreadLen: 2.0, fan: 0.09, hold: 3.5, speed: 470, tempoK: 18, holdT0: 10, holdT1: 34, holdEnd: 0.5, bombCd: 0.55, cometEvery: 2, cometLife: 1.0, cometMax: 13, wave0: 80, waveGrow: 7.5, waveMax: 400,
+      catchLo: 0.4, catchHi: 0.62, rubber: 3, rubberLead: 0.6, dda: 1.0, ddaTau: 2.5,
+      cdm: { ricochet: 1.0, splitter: 1.35, spread: 1.05, bomber: 0.42, comet: 0.45, wave: 0.75 } }; // cdm: yeteneğe göre ateş aralığı çarpanı (denge) // hızlı sürüm, 40 maçlık testle dengelendi (yetenekler %37-63, maçların ~%68'inde kazanan %10'un altına düşüp geri dönüyor)
     function cqHoldAt(t) { const k = Math.max(0, Math.min(1, (t - CQK.holdT0) / (CQK.holdT1 - CQK.holdT0))); return CQK.hold - (CQK.hold - CQK.holdEnd) * k; } // kilit süresi zamanla kısalır → sona doğru kilit yarışı // 128 maçlık ızgara testiyle dengelendi (her yetenek %36-63) // ayar düğmeleri (aşağıdaki denge testine bkz.)
     const CQ_ABIL = {
       ricochet: { label: "RICOCHET", desc: "LONGER LASER EVERY HIT", shape: 3, stat: (c) => `LASER ${Math.round(c.len)}PX` },
       splitter: { label: "SPLITTER", desc: `+1 SPLIT EVERY ${CQK.split} HITS`, shape: 5, stat: (c) => `SPLITS ${c.splits}` },
       spread:   { label: "SPREAD",   desc: `+1 LASER EVERY ${CQK.spread} HITS`, shape: 4, stat: (c) => `LASERS ${c.rays}` },
-      bomber:   { label: "BOMBER",   desc: "BIGGER BLAST EVERY HIT", shape: 6, stat: (c) => `BLAST ${Math.round(c.blast)}PX` }
+      bomber:   { label: "BOMBER",   desc: "BIGGER BLAST EVERY HIT", shape: 6, stat: (c) => `BLAST ${Math.round(c.blast)}PX` },
+      comet:    { label: "COMET",    desc: CQK.cometEvery === 1 ? "+1 COMET EVERY HIT" : `+1 COMET EVERY ${CQK.cometEvery} HITS`, shape: 8, stat: (c) => `COMETS ${c.comets}` },
+      wave:     { label: "WAVE",     desc: "BIGGER WAVE EVERY HIT", shape: 7, stat: (c) => `WAVE ${Math.round(c.wave)}PX` }
     };
+    // Serinin 6 ana ülkesi ve imza yetenekleri (her biri ayrı bir karakter)
+    const CQ_ROSTER = { TR: "ricochet", ID: "splitter", BR: "spread", VN: "bomber", MX: "comet", DE: "wave" };
     function cqSeries() {
       const S = settings.series;
       return S && settings.mode === "conquest" && S.a && S.b && ALL_BY_ID[S.a] && ALL_BY_ID[S.b] && S.a !== S.b ? S : null;
@@ -4464,6 +4471,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
     function cqAbilOf(id) {
       const S = cqSeries(), keys = Object.keys(CQ_ABIL);
       if (S && S.abil && CQ_ABIL[S.abil[id]]) return S.abil[id];
+      if (CQ_ROSTER[id]) return CQ_ROSTER[id];
       let h = 7;
       for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
       return keys[h % keys.length];
@@ -4522,14 +4530,14 @@ If you want to offset all timestamps of a track such that the first one is zero,
       }
       const slope = (rng() - 0.5) * 0.7, ph = rng() * 6.28, amp = 16 + rng() * 14, mid = (CQ_T + CQ_B) / 2;
       for (const c of arc.cells) c.own = c.y < mid + slope * (c.x - CENTER_X) + amp * Math.sin(c.x / 55 + ph) ? 0 : 1;
-      arc.polys = false; arc.lasers = []; arc.fighters = []; arc.total = arc.cells.length;
-      arc.need = Math.ceil(arc.total * CQ_LOCK); arc.locked = false; arc.swing = 0; arc.prevA = null;
+      arc.polys = false; arc.lasers = []; arc.fighters = []; arc.comets = []; arc.waves = []; arc.total = arc.cells.length;
+      arc.need = Math.ceil(arc.total * CQ_LOCK); arc.locked = false; arc.swing = 0; arc.prevA = null; arc.ema = [0, 0];
       countries.forEach((c, i) => {
         let type = cqAbilOf(c.id);
         if (!CQ_ABIL[type]) type = "ricochet";
         if (i === 1 && type === countries[0].abil) { const ks = Object.keys(CQ_ABIL); type = ks[(ks.indexOf(type) + 1 + Math.floor(rng() * 3)) % ks.length]; }
-        c.abil = type; c.buff = cqBuff(c.id); c.hits = 0; c.rage = false; c.locks = 0;
-        c.len = CQK.len; c.blast = CQK.blast0; c.rays = 1; c.splits = 0;
+        c.abil = type; c.buff = cqBuff(c.id); c.hits = 0; c.grow = 0; c.rage = false; c.locks = 0;
+        c.len = CQK.len; c.blast = CQK.blast0; c.rays = 1; c.splits = 0; c.comets = 1; c.wave = CQK.wave0;
         cqSpawn(c, i, CENTER_X + (rng() - 0.5) * 120, i === 0 ? CQ_T + 90 : CQ_B - 90, true);
         for (let k = 0; k < c.buff * 4; k++) cqLevel(c, true); // her BUFF = 4 isabetlik güçle başlar
       });
@@ -4543,12 +4551,21 @@ If you want to offset all timestamps of a track such that the first one is zero,
       return f;
     }
     // bir isabet = yetenek bir seviye büyür (tavansız; performans için makul üst sınırlar)
+    // yakalama kuralı: geride kalan (<%40) her isabette iki kat büyür, öndeki (>%62) yarı hızda büyür → her eşleşme çekişmeli
     function cqLevel(c, silent) {
       c.hits++;
-      if (c.abil === "ricochet") c.len = Math.min(6000, c.len + CQK.ric);
+      const sh = arc.total && c.count !== undefined ? c.count / arc.total : 0.5;
+      const times = silent ? 1 : sh < CQK.catchLo ? 2 : sh > CQK.catchHi ? (c.hits % 2 ? 0 : 1) : 1;
+      for (let i = 0; i < times; i++) cqGrow(c, silent);
+    }
+    function cqGrow(c, silent) {
+      c.grow = (c.grow || 0) + 1;
+      if (c.abil === "comet") { if (c.grow % CQK.cometEvery === 0) c.comets = Math.min(CQK.cometMax, c.comets + 1); }
+      else if (c.abil === "wave") c.wave = Math.min(CQK.waveMax, c.wave + CQK.waveGrow);
+      else if (c.abil === "ricochet") c.len = Math.min(6000, c.len + CQK.ric);
       else if (c.abil === "bomber") c.blast = Math.min(230, c.blast + CQK.bomb);
-      else if (c.abil === "spread" && c.hits % CQK.spread === 0) c.rays = Math.min(36, c.rays + 1);
-      else if (c.abil === "splitter" && c.hits % CQK.split === 0) {
+      else if (c.abil === "spread" && c.grow % CQK.spread === 0) c.rays = Math.min(36, c.rays + 1);
+      else if (c.abil === "splitter" && c.grow % CQK.split === 0) {
         const own = arc.fighters.filter((f) => f.c === c);
         if (own.length < CQ_MAX_UNITS) {
           c.splits++;
@@ -4557,6 +4574,15 @@ If you want to offset all timestamps of a track such that the first one is zero,
           if (!silent && src && !dryRun && c.splits % 5 === 0) arcText(`SPLITS ${c.splits}`, src.x, src.y - 22, c.color, 16, 0.7);
         }
       }
+    }
+    // lastik bant: kilitlerde ve haritada geride kalan taraf açıkla orantılı daha hızlı ateş eder (öndeki biraz yavaşlar)
+    function cqRubber(c) {
+      const o = countries.find((k) => k !== c);
+      if (!o || !arc.need) return 1;
+      const me = countries.indexOf(c), ratio = (arc.ema[me] + 8) / (arc.ema[1 - me] + 8);
+      const dda = Math.max(0.3, Math.min(3.2, Math.pow(ratio, CQK.dda))); // hızlı alan yavaş ateş eder
+      const gap = (o.locks - c.locks) / arc.need + (0.5 * (o.count - c.count)) / arc.total;
+      return dda * (gap > 0 ? 1 / (1 + CQK.rubber * gap) : 1 + CQK.rubberLead * Math.min(1, -gap));
     }
     function cqLight(c) { if (!c.light) { const [r, g, b] = rgbOf(c); c.light = `rgb(${Math.min(255, r + 70)},${Math.min(255, g + 70)},${Math.min(255, b + 70)})`; } return c.light; }
     function cqCount() {
@@ -4570,6 +4596,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       if (k < 0 || cell.own === team || (cell.lock && !breakLock)) return 0;
       if (cell.lock) { cell.lock = false; arc.broke = (arc.broke || 0) + 1; }
       cell.own = team; cell.flash = 1; cell.held = simTime;
+      if (arc.ema) arc.ema[team] += 1;
       return 1;
     }
     // Lazer: yürür, ricochet ise duvarlardan seker; yoluna çıkan hücreleri alır
@@ -4591,11 +4618,59 @@ If you want to offset all timestamps of a track such that the first one is zero,
       pts.push([x, y]);
       return { got, pts, x, y };
     }
+    // COMET: kıvrılarak uçan, geçtiği hücreleri boyayan kuyruklu yıldızlar · WAVE: dövüşçüden yayılan şok dalgası
+    function cqFireSpecial(f, ang) {
+      const c = f.c, shot = { got: 0, left: 0, c, f };
+      if (c.abil === "comet") {
+        const n = c.comets;
+        for (let i = 0; i < n; i++) {
+          const a = ang + (n > 1 ? (i / (n - 1) - 0.5) * Math.min(2.4, 0.35 * n) : 0) + (rng() - 0.5) * 0.25;
+          arc.comets.push({ x: f.x, y: f.y, vx: Math.cos(a) * CQ_COMET_SPEED, vy: Math.sin(a) * CQ_COMET_SPEED, curl: (rng() - 0.5) * 7,
+                            t0: simTime, life: CQK.cometLife + (c.rage ? 0.3 : 0), team: f.team, c, shot, last: -1, trail: dryRun ? null : [] });
+          shot.left++;
+        }
+      } else {
+        arc.waves.push({ x: f.x, y: f.y, r: 0, max: c.wave + (c.rage ? 90 : 0), team: f.team, c, shot });
+        shot.left++;
+      }
+      if (f.main || rng() < 0.25) { playSound("snap"); playMelody(0.05); }
+    }
+    function cqShotDone(shot) {
+      if (--shot.left > 0) return;
+      const c = shot.c;
+      if (shot.got >= 1) { cqLevel(c, false); shot.f.hitT = simTime; }
+      if (shot.got >= 3) shakeAmount = Math.max(shakeAmount, Math.min(22, 3 + shot.got * 0.5) * (c.rage ? 1.5 : 1));
+      if (!dryRun && shot.got >= 22) { arc.texts = arc.texts.filter((tx) => !tx.cq); arcText(`+${shot.got}`, shot.f.x, shot.f.y - 20, cqLight(c), Math.min(44, 18 + shot.got * 0.5), 0.6); arc.texts[arc.texts.length - 1].cq = true; }
+    }
+    function cqSpecialStep(dt) {
+      for (const m of arc.comets) {
+        const cs = Math.cos(m.curl * dt), sn = Math.sin(m.curl * dt);
+        [m.vx, m.vy] = [m.vx * cs - m.vy * sn, m.vx * sn + m.vy * cs];
+        m.x += m.vx * dt; m.y += m.vy * dt;
+        if (m.x < CQ_L || m.x > CQ_R) { m.vx = -m.vx; m.x = Math.max(CQ_L, Math.min(CQ_R, m.x)); }
+        if (m.y < CQ_T || m.y > CQ_B) { m.vy = -m.vy; m.y = Math.max(CQ_T, Math.min(CQ_B, m.y)); }
+        const k = cqCellAt(m.x, m.y);
+        if (k !== m.last) { if (cqTake(k, m.team, m.c.rage)) m.shot.got++; m.last = k; }
+        if (m.trail) { m.trail.push(m.x, m.y); if (m.trail.length > 22) m.trail.splice(0, 2); }
+        if (simTime - m.t0 >= m.life) { m.dead = true; cqShotDone(m.shot); if (!dryRun && particles.length < 260) createParticles(m.x, m.y, cqLight(m.c), 3); }
+      }
+      arc.comets = arc.comets.filter((m) => !m.dead);
+      for (const w of arc.waves) {
+        const r0 = w.r; w.r = Math.min(w.max, w.r + CQ_WAVE_SPEED * dt);
+        for (let k = 0; k < arc.cells.length; k++) {
+          const s = arc.cells[k], d2 = (s.x - w.x) ** 2 + (s.y - w.y) ** 2;
+          if (d2 >= r0 * r0 && d2 < w.r * w.r && cqTake(k, w.team, w.c.rage)) w.shot.got++;
+        }
+        if (w.r >= w.max) { w.dead = true; cqShotDone(w.shot); if (w.max > 150) shakeAmount = Math.max(shakeAmount, 6); }
+      }
+      arc.waves = arc.waves.filter((w) => !w.dead);
+    }
     function cqFire(f) {
       const c = f.c, team = f.team;
       const enemy = arc.cells.filter((k) => k.own !== team && (!k.lock || c.rage));
       let ang = Math.atan2(f.vy, f.vx);
       if (enemy.length) { const tg = enemy[Math.floor(rng() * enemy.length)]; ang = Math.atan2(tg.y - f.y, tg.x - f.x) + (rng() - 0.5) * 0.3; }
+      if (c.abil === "comet" || c.abil === "wave") { cqFireSpecial(f, ang); return; }
       const len = (c.abil === "ricochet" ? c.len : c.abil === "spread" ? CQK.len * CQK.spreadLen : CQK.len) * (f.main ? 1 : 0.75) + (c.rage ? 220 : 0);
       const rays = c.abil === "spread" ? c.rays : 1, fan = Math.min(Math.PI * 1.6, CQK.fan * (rays - 1));
       const hitPts = [];
@@ -4665,7 +4740,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
         if (f.y > CQ_B - f.r) { f.y = CQ_B - f.r; f.vy = -Math.abs(f.vy); }
         if (fight && t >= f.next) {
           cqFire(f);
-          f.next = t + (CQK.cd * (f.main ? 1 : 1.6) * (f.c.rage ? 0.5 : 1) * (f.c.abil === "bomber" ? CQK.bombCd : 1)) / tempo * (0.8 + rng() * 0.4);
+          f.next = t + (CQK.cd * (f.main ? 1 : 1.6) * (f.c.rage ? 0.5 : 1) * (CQK.cdm[f.c.abil] || 1) * cqRubber(f.c)) / tempo * (0.8 + rng() * 0.4);
         }
       }
       // çarpışmalar (ızgarasız; birim sayısı sınırlı)
@@ -4694,6 +4769,8 @@ If you want to offset all timestamps of a track such that the first one is zero,
           c.lock = true; c.flash = 1;
         }
       }
+      if (!arc.finalT) cqSpecialStep(dt);
+      { const d = Math.exp(-dt / CQK.ddaTau); arc.ema[0] *= d; arc.ema[1] *= d; }
       if (!dryRun) arc.lasers = arc.lasers.filter((l) => t - l.t0 < CQ_LASER_LIFE);
       cqCount();
       // dalgalanma ölçüsü (üretici için): halat barı ne kadar oynuyor
@@ -4835,6 +4912,26 @@ If you want to offset all timestamps of a track such that the first one is zero,
         const e = l.pts[l.pts.length - 1]; ctx.fillStyle = l.light || l.color; ctx.beginPath(); ctx.arc(e[0], e[1], big ? 4 : 2.6, 0, Math.PI * 2); ctx.fill();
       }
       ctx.globalAlpha = 1;
+      ctx.restore();
+      // kuyruklu yıldızlar ve dalgalar (tahtanın içine kırpılır)
+      ctx.save();
+      ctx.beginPath(); ctx.rect(CQ_L, CQ_T, CQ_R - CQ_L, CQ_B - CQ_T); ctx.clip();
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+      for (const m of arc.comets) {
+        if (!m.trail || m.trail.length < 4) continue;
+        const col = cqLight(m.c);
+        ctx.beginPath(); ctx.moveTo(m.trail[0], m.trail[1]);
+        for (let i = 2; i < m.trail.length; i += 2) ctx.lineTo(m.trail[i], m.trail[i + 1]);
+        ctx.strokeStyle = col; ctx.globalAlpha = 0.85; ctx.lineWidth = 2.2; ctx.stroke();
+        ctx.globalAlpha = 1; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(m.x, m.y, 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(m.x, m.y, 2, 0, Math.PI * 2); ctx.fill();
+      }
+      for (const w of arc.waves) {
+        const k = w.r / w.max;
+        ctx.globalAlpha = 1 - 0.6 * k;
+        ctx.strokeStyle = cqLight(w.c); ctx.lineWidth = 7; ctx.beginPath(); ctx.arc(w.x, w.y, w.r, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = "rgba(0,0,0,0.6)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(w.x, w.y, w.r + 5, 0, Math.PI * 2); ctx.stroke();
+      }
       ctx.restore();
       // dövüşçüler (sürü küçük, ana dövüşçü büyük)
       for (const f of arc.fighters) {
@@ -6797,13 +6894,23 @@ If you want to offset all timestamps of a track such that the first one is zero,
     function generateMatch(force) {
       const t0 = performance.now();
       let best = null, bestScore = Infinity, tries = 0, bestEnd = 0, bestHook = null;
-      const budget = settings.mode === "rps" ? 3500 : settings.mode === "conquest" ? 6000 : settings.mode === "merge" ? 3000 : GEN_TIME_BUDGET;
+      const budget = settings.mode === "rps" ? 3500 : settings.mode === "conquest" ? 10000 : settings.mode === "merge" ? 3000 : GEN_TIME_BUDGET;
       while (performance.now() - t0 < budget) {
         const seed = (Math.random() * 4294967296) >>> 0;
         const sc = scoreMatch(seed, force, bestScore);
         tries++;
         if (sc < bestScore) { best = seed; bestScore = sc; bestEnd = scoredEnd; bestHook = scoredHook; }
         if (bestScore < 0.5) break;
+      }
+      // Conquest serisi: zorlanan taraf bütçede comeback'le kazanamadıysa zorlamayı bırak (asla takılmasın)
+      if (best === null && force && settings.mode === "conquest") {
+        const t1 = performance.now();
+        while (performance.now() - t1 < 2500) {
+          const seed = (Math.random() * 4294967296) >>> 0;
+          const sc = scoreMatch(seed, null, bestScore);
+          tries++;
+          if (sc < bestScore) { best = seed; bestScore = sc; bestEnd = scoredEnd; bestHook = scoredHook; }
+        }
       }
       // (bütçede hiç uygun bulunamazsa, ilk uygun maça kadar aramaya devam et)
       while (best === null && tries < 20000) {

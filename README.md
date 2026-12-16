@@ -21,6 +21,10 @@ Flashback hook (rps, merge, swarm, horde): video kazananın en zor anıyla açı
 - Durum depodaki `series` dalında `series.json` (run_short.sh okur/yazar). Yönetim: `python3 series_tool.py show`, `python3 series_tool.py queue BR ID` (yorumlarda istenen ülkeleri sıraya ekle), `python3 series_tool.py rematch GR`, `python3 series_tool.py reset`.
 - Test: `python3 gen_short.py --out out --series yes --series-state s.json --series-out s2.json`.
 
+Voronoi Conquest v3 (17 Aralık 2026, referans videoyla kare kare kıyaslandıktan sonra): iki taraf da TEK dövüşçüyle başlar, yetenekler tavansız büyür (ricochet lazeri binlerce px, splitter her 7 isabette +1 birim → onlarca birimlik sürü, spread her 3 isabette yelpazeye +1 lazer, bomber patlaması büyür). "CELLS HELD 3.5s LOCK · LOCK HALF TO WIN": 3,5 sn tutulan hücre kilitlenir, yarıyı (83) kilitleyen kazanır; 46. saniyede en çok kilit kazanır. Comeback hook'u ya "%28 LEFT" ya da "33 vs 66 LOCKED". Denge: 128 maçlık ızgara testi, her yetenek %36-63.
+
+Müzik (17 Aralık 2026, tüm modlar): dışa aktarılan her videoya kodla üretilmiş TELİFSİZ phonk/funk beat eklenir (808 sub-bas, kick, clap, hi-hat, phonk cowbell melodisi; tempo 132-145 BPM, ton ve melodi videonun tohumundan). Hook/girişte boğuk (low-pass), "drop" ile açılır; kazanan anında kısa nefes; son 0,7 sn kısılır. Ses dengesi referans videoya göre ayarlandı (enerji: sub ~%70, mid ~%20; ortalama ~-16 dB). Kapatmak: Studio'da "🎵 Music" ya da `music: false`.
+
 Mod payları: 13–27 Aralık 2026 test dönemi boyunca tüm modlar eşit (gen_short.py `ALL_MODES`). Sonra izlenmelere göre yeniden ağırlıklandırılacak.
 
 Tüm modlarda video son 0,6 saniyede ilk kareye geçer (Shorts döngüsü dikişsiz olsun).

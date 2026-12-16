@@ -43,7 +43,7 @@ RPS_THEMES = {"rps": 70, "elements": 30}
 # Rövanştan sonra her zaman yeni bir rakip gelir (önce series.json "queue" sırası, yoksa izleyici ülkeleri / rastgele).
 # Durum, depodaki "series" dalında series.json olarak tutulur (run_short.sh okur/yazar).
 SERIES_HOURS = (20, 21, 22)
-CQ_ABILS = ["ricochet", "splitter", "rapid", "bomber"]
+CQ_ABILS = ["ricochet", "splitter", "spread", "bomber"]
 SERIES_BUFF_MAX = 4
 
 
@@ -119,7 +119,7 @@ def build_config(rnd, forced, pool_ids, presets, force_mode=None, fav=None):
         mode = force_mode
     battle_map = pick(rnd, {"normal": 40, "shrink": 15, "blackhole": 15, "spinners": 15, "portals": 15})
     cfg = {"mode": mode, "map": "normal", "superpowers": False, "picks": [], "empirePicks": [],
-           "includeHome": True, "homeWins": False, "hook": True}  # hook: kazananın en zor anıyla aç + geri sar (destekleyen modlarda)
+           "includeHome": True, "homeWins": False, "hook": True, "music": True}  # music: kodla üretilen telifsiz phonk beat  # hook: kazananın en zor anıyla aç + geri sar (destekleyen modlarda)
     home_on = forced or rnd.random() < 0.6
     cfg["favWins"] = None
     if mode == "race":
@@ -331,7 +331,7 @@ def main():
         st, plan = series_plan(series_state, rnd, pool)
         holder["st"], holder["plan"] = st, plan
         return {"mode": "conquest", "map": "normal", "superpowers": False, "picks": [], "empirePicks": [],
-                "includeHome": False, "homeWins": False, "favWins": None, "hook": True, "conquestCount": 2, "series": plan}
+                "includeHome": False, "homeWins": False, "favWins": None, "hook": True, "music": True, "conquestCount": 2, "series": plan}
     out = Path(a.out)
     t0 = time.time()
     cfg, info, saved, errors = asyncio.run(export(a.studio, out, builder, a.timeout))

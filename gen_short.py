@@ -117,6 +117,8 @@ def build_config(rnd, forced, pool_ids, presets, force_mode=None, fav=None):
     mode = rnd.choice(FAV_MODES if fav else FORCED_MODES if forced else ALL_MODES)
     if force_mode:  # test için: --mode ile belirli bir mod
         mode = force_mode
+    if mode == "rps":  # ülke yok: izleyici ülkesi kazandırılamaz
+        fav = None
     battle_map = pick(rnd, {"normal": 40, "shrink": 15, "blackhole": 15, "spinners": 15, "portals": 15})
     cfg = {"mode": mode, "map": "normal", "superpowers": False, "picks": [], "empirePicks": [],
            "includeHome": True, "homeWins": False, "hook": True, "music": True}  # music: kodla üretilen telifsiz phonk beat  # hook: kazananın en zor anıyla aç + geri sar (destekleyen modlarda)

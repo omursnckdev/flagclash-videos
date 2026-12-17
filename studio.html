@@ -4450,9 +4450,10 @@ If you want to offset all timestamps of a track such that the first one is zero,
     const CQ_PLAY_SPEED = 1.5; // videoda maç 1,5x hızlı oynar (simülasyon/denge aynı)
     const CQ_COMET_SPEED = 560, CQ_WAVE_SPEED = 620;
     const CQ_FINAL_CD = 5, CQ_FINAL_COUNT = 2.2; // son 5 sn geri sayım, sonra 2,2 sn'lik FINAL COUNT (kilitler sayılır)
-    const CQK = { ric: 55, spread: 2, bomb: 12, split: 9, cd: 0.34, len: 230, blast0: 55, spreadLen: 2.0, fan: 0.09, hold: 3.5, speed: 470, tempoK: 18, holdT0: 10, holdT1: 34, holdEnd: 0.5, bombCd: 0.55, cometEvery: 2, cometLife: 6, cometMax: 24, cometHit: 30, cometBounces: 24, comet0: 3, cometLock: 0.75, wave0: 80, waveGrow: 7.5, waveMax: 400,
+    const CQK = { ric: 55, spread: 2, bomb: 12, split: 9, cd: 0.34, len: 230, blast0: 55, spreadLen: 2.0, fan: 0.09, hold: 2.5, speed: 470, tempoK: 18, holdT0: 20, holdT1: 38, holdEnd: 0.5, lockStart: 20, lockRate: 3.2, unitCd: 1.6, unitBody: 0, bombCd: 0.55, cometEvery: 2, cometLife: 6, cometMax: 30, cometHit: 44, cometBounces: 24, comet0: 3, cometLock: 0.75, bodyHit: 16, wave0: 80, waveGrow: 7.5, waveMax: 400,
       catchLo: 0.4, catchHi: 0.62, rubber: 3, rubberLead: 0.6, dda: 1.0, ddaTau: 2.5, ddaMin: 0.8,
-      cdm: { ricochet: 1.0, splitter: 1.35, spread: 1.05, bomber: 0.42, comet: 0.5, wave: 0.75 } }; // cdm: yeteneğe göre ateş aralığı çarpanı (denge) // hızlı sürüm, 40 maçlık testle dengelendi (yetenekler %37-63, maçların ~%68'inde kazanan %10'un altına düşüp geri dönüyor)
+      cdm: { ricochet: 0.6, splitter: 2.6, spread: 1.25, bomber: 0.65, comet: 0.3, wave: 0.8 },
+      lockMul: { comet: 1.9 } }; // COMET: hızlı kilit (kimliği) // cdm: yeteneğe göre ateş aralığı çarpanı (denge) // hızlı sürüm, 40 maçlık testle dengelendi (yetenekler %37-63, maçların ~%68'inde kazanan %10'un altına düşüp geri dönüyor)
     function cqHoldAt(t) { const k = Math.max(0, Math.min(1, (t - CQK.holdT0) / (CQK.holdT1 - CQK.holdT0))); return CQK.hold - (CQK.hold - CQK.holdEnd) * k; } // kilit süresi zamanla kısalır → sona doğru kilit yarışı // 128 maçlık ızgara testiyle dengelendi (her yetenek %36-63) // ayar düğmeleri (aşağıdaki denge testine bkz.)
     const CQ_ABIL = {
       ricochet: { label: "RICOCHET", desc: "LONGER LASER EVERY HIT", shape: 3, stat: (c) => `LASER ${Math.round(c.len)}PX` },
@@ -4778,9 +4779,31 @@ If you want to offset all timestamps of a track such that the first one is zero,
         if (f.x > CQ_R - f.r) { f.x = CQ_R - f.r; f.vx = -Math.abs(f.vx); }
         if (f.y < CQ_T + f.r) { f.y = CQ_T + f.r; f.vy = Math.abs(f.vy); }
         if (f.y > CQ_B - f.r) { f.y = CQ_B - f.r; f.vy = -Math.abs(f.vy); }
+        // kendi toprağında kalır: düşman hücresine çarpınca o hücreyi (+ birkaç komşusunu) alır ve geri seker
+        if (fight) {
+          const k = cqCellAt(f.x, f.y), cell = k >= 0 ? arc.cells[k] : null;
+          if (cell && cell.own === f.team) { f.stuck = 0; f.ghost = false; }
+          else if (cell && !f.ghost) {
+            if (!cell.lock || f.c.rage) {
+              let g = 0;
+              if (f.main) for (const j of cqCellsNear(f.x, f.y, CQK.bodyHit)) if (cqTake(j, f.team, f.c.rage)) g++; // sürü birimi sadece çarptığı hücreyi alır
+              if ((f.main || CQK.unitBody) && cqTake(k, f.team, f.c.rage)) g++;
+              if (g && !dryRun && particles.length < 220) createParticles(f.x, f.y, cqLight(f.c), f.main ? 3 : 1);
+            }
+            let nx = f.x - cell.x, ny = f.y - cell.y;
+            const nl = Math.hypot(nx, ny);
+            if (nl > 0.001) {
+              nx /= nl; ny /= nl;
+              const vn = f.vx * nx + f.vy * ny;
+              if (vn < 0) { f.vx -= 2 * vn * nx; f.vy -= 2 * vn * ny; } else { f.vx = -f.vx; f.vy = -f.vy; }
+            } else { f.vx = -f.vx; f.vy = -f.vy; }
+            f.x -= f.vx * dt * 0.6; f.y -= f.vy * dt * 0.6;
+            if (++f.stuck > 24) f.ghost = true; // kilitli düşman hücresinin içinde sıkıştıysa kendi toprağına ulaşana kadar geçer
+          }
+        }
         if (fight && t >= f.next) {
           cqFire(f);
-          f.next = t + (CQK.cd * (f.main ? 1 : 1.6) * (f.c.rage ? 0.5 : 1) * (CQK.cdm[f.c.abil] || 1) * cqRubber(f.c)) / tempo * (0.8 + rng() * 0.4);
+          f.next = t + (CQK.cd * (f.main ? 1 : CQK.unitCd) * (f.c.rage ? 0.5 : 1) * (CQK.cdm[f.c.abil] || 1) * cqRubber(f.c)) / tempo * (0.8 + rng() * 0.4);
         }
       }
       // çarpışmalar (ızgarasız; birim sayısı sınırlı)
@@ -4801,12 +4824,28 @@ If you want to offset all timestamps of a track such that the first one is zero,
       // kilit: elde tutulan (savaşta alınmış) hücre kilitlenir; süre maç ilerledikçe kısalır
       arc.holdNow = cqHoldAt(t);
       const hs = Math.round(arc.holdNow * 2) / 2;
-      if (fight && arc.holdShown !== undefined && hs < arc.holdShown) { arcFeed(`⏳ LOCK TIMER: ${hs}s`, "#facc15"); playSound("power"); }
+      if (fight && t >= CQK.lockStart && !arc.lockOn) { arc.lockOn = true; arcFeed("🔒 LOCKING ON!", "#facc15"); playSound("power"); playSound("boom"); shakeAmount = Math.max(shakeAmount, 12); arc.zoom = Math.max(arc.zoom || 0, 0.05); }
+      if (fight && t > CQK.lockStart + 1 && arc.holdShown !== undefined && hs < arc.holdShown) { arcFeed(`⏳ LOCK TIMER: ${hs}s`, "#facc15"); playSound("power"); }
       if (fight) arc.holdShown = arc.holdShown === undefined ? hs : Math.min(arc.holdShown, hs);
-      for (const c of arc.cells) {
-        if (c.flash > 0) c.flash -= dt * 1.6;
-        if (!c.lock && fight && t - c.held >= arc.holdNow) {
-          c.lock = true; c.flash = 1;
+      for (const c of arc.cells) if (c.flash > 0) c.flash -= dt * 1.6;
+      // kilit yarışı: kilitlenme başlayınca her taraf toprağıyla orantılı bir hızla kilit kazanır (en eski tuttuğu hücreden başlayarak)
+      if (fight && t >= CQK.lockStart) {
+        arc.lockBud = arc.lockBud || [0, 0];
+        for (let tm = 0; tm < 2; tm++) {
+          arc.lockBud[tm] += dt * CQK.lockRate * (CQK.lockMul[countries[tm].abil] || 1) * (0.4 + countries[tm].count / arc.total);
+          while (arc.lockBud[tm] >= 1) {
+            arc.lockBud[tm] -= 1;
+            let best = -1, bh = Infinity;
+            for (let k = 0; k < arc.cells.length; k++) {
+              const c = arc.cells[k];
+              if (c.own !== tm || c.lock) continue;
+              const h = c.held === Infinity ? -1e9 : c.held;
+              if (t - h < arc.holdNow) continue;
+              if (h < bh) { bh = h; best = k; }
+            }
+            if (best < 0) { arc.lockBud[tm] = 0; break; }
+            arc.cells[best].lock = true; arc.cells[best].flash = 1;
+          }
         }
       }
       if (!arc.finalT) cqSpecialStep(dt);
@@ -5029,7 +5068,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
         roundRectPath(ctx, CENTER_X - 120, CQ_T + 14, 240, 56, 6);
         ctx.fillStyle = "rgba(10,10,10,0.88)"; ctx.fill(); ctx.strokeStyle = "#facc15"; ctx.lineWidth = 2; ctx.stroke();
         ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        ctx.fillStyle = "#facc15"; ctx.fillText(`CELLS HELD ${CQ_HOLD}s LOCK`, CENTER_X, CQ_T + 32);
+        ctx.fillStyle = "#facc15"; ctx.fillText(`LOCKING STARTS AT ${CQK.lockStart}s`, CENTER_X, CQ_T + 32);
         ctx.fillStyle = "#ffffff"; ctx.fillText("LOCK HALF TO WIN", CENTER_X, CQ_T + 54);
         ctx.restore();
       }

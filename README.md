@@ -29,6 +29,8 @@ Voronoi Conquest v5 — 6 ülke, 6 yetenek (17 Aralık 2026 gece): 🇹🇷 RICO
 
 Voronoi Conquest v6 (17 Aralık 2026 öğleden sonra): video maçı 1,5x hızlı oynatır (CQ_PLAY_SPEED; simülasyon ve denge aynı, sesler/müzik hıza göre eşlenir). Yeni efektler: büyük alım/çarpışma/LAST STAND/geri sayımda ekran zoom vuruşu, liderlik değişince ekran kenarında lider renginde nabız, alınan hücrelerde parlayan beyaz kenar, dövüşçülerin arkasında hareket izi. LAST STAND duyurusu en fazla 5 sn'de bir. Final skoru = hücre + kilit (FINAL COUNT · CELLS + LOCKS), görünen hakimiyetle örtüşür. Ricochet lazeri en çok 3000 px.
 
+Voronoi Conquest v7 (17 Aralık 2026 akşam): dövüşçüler ve birimler artık kendi topraklarında kalır. Düşman hücresine değince o hücreyi alır ve sınırdan geri seker (24 adımdan uzun takılırsa kendi bölgesine dönene kadar geçebilir). Kilitler 20. saniyeden sonra oranlı gelir (CQK.lockRate, kendi en eski hücresini kilitler; COMET 1,9x hızlı kilitler). Yetenek dengesi yeniden ayarlandı (CQK.cdm); 6 yeteneğin genel kazanma oranı %40–65 arasında.
+
 Müzik (17 Aralık 2026, tüm modlar): dışa aktarılan her videoya kodla üretilmiş TELİFSİZ phonk/funk beat eklenir (808 sub-bas, kick, clap, hi-hat, phonk cowbell melodisi; tempo 132-145 BPM, ton ve melodi videonun tohumundan). Hook/girişte boğuk (low-pass), "drop" ile açılır; kazanan anında kısa nefes; son 0,7 sn kısılır. Ses dengesi referans videoya göre ayarlandı (enerji: sub ~%70, mid ~%20; ortalama ~-16 dB). Kapatmak: Studio'da "🎵 Music" ya da `music: false`.
 
 Mod payları: 13–27 Aralık 2026 test dönemi boyunca tüm modlar eşit (gen_short.py `ALL_MODES`). Sonra izlenmelere göre yeniden ağırlıklandırılacak.

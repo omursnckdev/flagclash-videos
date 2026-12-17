@@ -4447,7 +4447,14 @@ If you want to offset all timestamps of a track such that the first one is zero,
     const CQ_SPEED = 235, CQ_FR = 17, CQ_UR = 10, CQ_MAX_UNITS = 90;
     const CQ_RAGE_ON = 0.15, CQ_RAGE_OFF = 0.38; // LAST STAND: %15'in altı (kilitleri bile kırar), %38'i geçince biter
     const CQ_LASER_LIFE = 0.32;
-    const CQ_PLAY_SPEED = 1.5; // videoda maç 1,5x hızlı oynar (simülasyon/denge aynı)
+    const CQ_PLAY_SPEED = 1.5; // ortalama oynatma hızı (eski sabit değer; ilerleme tahmini için)
+    // Videoda oynatma hızı zamana bağlı: yavaş başlar, sona doğru aşırı hızlanır (simülasyon/denge aynı).
+    const CQ_PLAY = { start: 0.85, end: 2.6, t0: 5, pow: 2.2, final: 1.25 };
+    function cqPlayRate(t) {
+      if (arc && arc.finalT) return CQ_PLAY.final; // FINAL COUNT + kazanan: okunabilir hız
+      const u = Math.min(1, Math.max(0, (t - CQ_PLAY.t0) / (CQ_TIME - CQ_PLAY.t0)));
+      return CQ_PLAY.start + (CQ_PLAY.end - CQ_PLAY.start) * Math.pow(u, CQ_PLAY.pow);
+    }
     const CQ_COMET_SPEED = 560, CQ_WAVE_SPEED = 620;
     const CQ_FINAL_CD = 5, CQ_FINAL_COUNT = 2.2; // son 5 sn geri sayım, sonra 2,2 sn'lik FINAL COUNT (kilitler sayılır)
     const CQK = { ric: 55, spread: 2, bomb: 12, split: 9, cd: 0.34, len: 230, blast0: 55, spreadLen: 2.0, fan: 0.09, hold: 2.5, speed: 470, tempoK: 18, holdT0: 20, holdT1: 38, holdEnd: 0.5, lockStart: 20, lockRate: 3.2, unitCd: 1.6, unitBody: 0, bombCd: 0.55, cometEvery: 2, cometLife: 6, cometMax: 30, cometHit: 44, cometBounces: 24, comet0: 3, cometLock: 0.75, bodyHit: 16, wave0: 80, waveGrow: 7.5, waveMax: 400,
@@ -7963,6 +7970,18 @@ If you want to offset all timestamps of a track such that the first one is zero,
         const PLAY = settings.mode === "conquest" ? CQ_PLAY_SPEED : 1; // video saniyesi başına simülasyon saniyesi
         const expectedEnd = ((lastGen && lastGen.end ? lastGen.end : 40) + RECORD_TAIL) / PLAY + introS;
         const stepsPerFrame = Math.round(PLAY / (PHYS_DT * VIDEO_FPS));
+        const varPlay = settings.mode === "conquest";
+        let stepAcc = 0;
+        const frameSim = []; // ana bölümde her karenin simülasyon zamanı → ses/müzik eşlemesi
+        const simToVideo = (ts) => {
+          if (!varPlay) return ts / PLAY + introS;
+          let lo = 0, hi = frameSim.length - 1;
+          if (hi < 0 || ts <= frameSim[0]) return introS;
+          if (ts >= frameSim[hi]) return introS + hi / VIDEO_FPS;
+          while (hi - lo > 1) { const m = (lo + hi) >> 1; if (frameSim[m] <= ts) lo = m; else hi = m; }
+          const fr = (ts - frameSim[lo]) / Math.max(1e-9, frameSim[hi] - frameSim[lo]);
+          return introS + (lo + fr) / VIDEO_FPS;
+        };
         const frameUs = 1e6 / VIDEO_FPS;
         let frame = 0;
         const encodeNow = async () => {
@@ -7997,7 +8016,13 @@ If you want to offset all timestamps of a track such that the first one is zero,
         }
         const f0 = frame;
         while (true) {
-          if (frame > f0) for (let k = 0; k < stepsPerFrame; k++) step(PHYS_DT);
+          if (frame > f0) {
+            if (varPlay) {
+              stepAcc += cqPlayRate(simTime) / (PHYS_DT * VIDEO_FPS);
+              while (stepAcc >= 1) { step(PHYS_DT); stepAcc -= 1; }
+            } else for (let k = 0; k < stepsPerFrame; k++) step(PHYS_DT);
+          }
+          frameSim.push(simTime);
           if (frame === 0) {
             // Thumbnail: başlangıç karesi, sayaç rozetleri olmadan
             const hv = hudVisible;
@@ -8039,9 +8064,9 @@ If you want to offset all timestamps of a track such that the first one is zero,
           setExportStatus("RENDERING VIDEO", "Mixing audio...");
           recordBtn.textContent = "Mixing audio...";
           await nextTick();
-          const mainEvs = soundEvents.map((e) => ({ ...e, t: e.t / PLAY + introS }));
+          const mainEvs = soundEvents.map((e) => ({ ...e, t: simToVideo(e.t) }));
           const evs = hook ? [{ type: "boom", t: 0.02, v: 0.5 }, { type: "rewind", t: HOOK_DUR, v: 0 }, ...mainEvs] : mainEvs;
-          const music = settings.music !== false ? { seed, end: duration, drop: hook ? introS : 0.9, win: winner ? winnerTime / PLAY + introS : 0 } : null;
+          const music = settings.music !== false ? { seed, end: duration, drop: hook ? introS : 0.9, win: winner ? simToVideo(winnerTime) : 0 } : null;
           const buf = await renderAudio(evs, duration, music);
           const aenc = new AudioEncoder({
             output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),

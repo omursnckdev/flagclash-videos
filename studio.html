@@ -4449,16 +4449,16 @@ If you want to offset all timestamps of a track such that the first one is zero,
     const CQ_LASER_LIFE = 0.32;
     const CQ_COMET_SPEED = 560, CQ_WAVE_SPEED = 620;
     const CQ_FINAL_CD = 5, CQ_FINAL_COUNT = 2.2; // son 5 sn geri sayım, sonra 2,2 sn'lik FINAL COUNT (kilitler sayılır)
-    const CQK = { ric: 55, spread: 2, bomb: 12, split: 9, cd: 0.34, len: 230, blast0: 55, spreadLen: 2.0, fan: 0.09, hold: 3.5, speed: 470, tempoK: 18, holdT0: 10, holdT1: 34, holdEnd: 0.5, bombCd: 0.55, cometEvery: 2, cometLife: 1.0, cometMax: 13, wave0: 80, waveGrow: 7.5, waveMax: 400,
-      catchLo: 0.4, catchHi: 0.62, rubber: 3, rubberLead: 0.6, dda: 1.0, ddaTau: 2.5,
-      cdm: { ricochet: 1.0, splitter: 1.35, spread: 1.05, bomber: 0.42, comet: 0.45, wave: 0.75 } }; // cdm: yeteneğe göre ateş aralığı çarpanı (denge) // hızlı sürüm, 40 maçlık testle dengelendi (yetenekler %37-63, maçların ~%68'inde kazanan %10'un altına düşüp geri dönüyor)
+    const CQK = { ric: 55, spread: 2, bomb: 12, split: 9, cd: 0.34, len: 230, blast0: 55, spreadLen: 2.0, fan: 0.09, hold: 3.5, speed: 470, tempoK: 18, holdT0: 10, holdT1: 34, holdEnd: 0.5, bombCd: 0.55, cometEvery: 2, cometLife: 6, cometMax: 24, cometHit: 30, cometBounces: 24, comet0: 3, cometLock: 0.75, wave0: 80, waveGrow: 7.5, waveMax: 400,
+      catchLo: 0.4, catchHi: 0.62, rubber: 3, rubberLead: 0.6, dda: 1.0, ddaTau: 2.5, ddaMin: 0.8,
+      cdm: { ricochet: 1.0, splitter: 1.35, spread: 1.05, bomber: 0.42, comet: 0.5, wave: 0.75 } }; // cdm: yeteneğe göre ateş aralığı çarpanı (denge) // hızlı sürüm, 40 maçlık testle dengelendi (yetenekler %37-63, maçların ~%68'inde kazanan %10'un altına düşüp geri dönüyor)
     function cqHoldAt(t) { const k = Math.max(0, Math.min(1, (t - CQK.holdT0) / (CQK.holdT1 - CQK.holdT0))); return CQK.hold - (CQK.hold - CQK.holdEnd) * k; } // kilit süresi zamanla kısalır → sona doğru kilit yarışı // 128 maçlık ızgara testiyle dengelendi (her yetenek %36-63) // ayar düğmeleri (aşağıdaki denge testine bkz.)
     const CQ_ABIL = {
       ricochet: { label: "RICOCHET", desc: "LONGER LASER EVERY HIT", shape: 3, stat: (c) => `LASER ${Math.round(c.len)}PX` },
       splitter: { label: "SPLITTER", desc: `+1 SPLIT EVERY ${CQK.split} HITS`, shape: 5, stat: (c) => `SPLITS ${c.splits}` },
       spread:   { label: "SPREAD",   desc: `+1 LASER EVERY ${CQK.spread} HITS`, shape: 4, stat: (c) => `LASERS ${c.rays}` },
       bomber:   { label: "BOMBER",   desc: "BIGGER BLAST EVERY HIT", shape: 6, stat: (c) => `BLAST ${Math.round(c.blast)}PX` },
-      comet:    { label: "COMET",    desc: CQK.cometEvery === 1 ? "+1 COMET EVERY HIT" : `+1 COMET EVERY ${CQK.cometEvery} HITS`, shape: 8, stat: (c) => `COMETS ${c.comets}` },
+      comet:    { label: "COMET",    desc: "BOUNCING COMETS · FAST LOCK", shape: 8, stat: (c) => `COMETS ${c.comets}` },
       wave:     { label: "WAVE",     desc: "BIGGER WAVE EVERY HIT", shape: 7, stat: (c) => `WAVE ${Math.round(c.wave)}PX` }
     };
     // Serinin 6 ana ülkesi ve imza yetenekleri (her biri ayrı bir karakter)
@@ -4511,6 +4511,17 @@ If you want to offset all timestamps of a track such that the first one is zero,
         else map.set(kk, { i });
       }));
     }
+    // ızgara üzerinden yakın hücreler (tüm hücreleri taramadan)
+    function cqCellsNear(x, y, r) {
+      const cw = (CQ_R - CQ_L) / CQ_COLS, ch = (CQ_B - CQ_T) / CQ_ROWS, out = [];
+      const gc = Math.floor((x - CQ_L) / cw), gr = Math.floor((y - CQ_T) / ch), dc = Math.ceil(r / cw) + 1, dr = Math.ceil(r / ch) + 1;
+      for (let rr = gr - dr; rr <= gr + dr; rr++) for (let cc = gc - dc; cc <= gc + dc; cc++) {
+        if (rr < 0 || cc < 0 || rr >= CQ_ROWS || cc >= CQ_COLS) continue;
+        const k = rr * CQ_COLS + cc, s = arc.cells[k];
+        if ((s.x - x) ** 2 + (s.y - y) ** 2 < r * r) out.push(k);
+      }
+      return out;
+    }
     function cqCellAt(x, y) {
       const cw = (CQ_R - CQ_L) / CQ_COLS, ch = (CQ_B - CQ_T) / CQ_ROWS;
       const gc = Math.floor((x - CQ_L) / cw), gr = Math.floor((y - CQ_T) / ch);
@@ -4537,7 +4548,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
         if (!CQ_ABIL[type]) type = "ricochet";
         if (i === 1 && type === countries[0].abil) { const ks = Object.keys(CQ_ABIL); type = ks[(ks.indexOf(type) + 1 + Math.floor(rng() * 3)) % ks.length]; }
         c.abil = type; c.buff = cqBuff(c.id); c.hits = 0; c.grow = 0; c.rage = false; c.locks = 0;
-        c.len = CQK.len; c.blast = CQK.blast0; c.rays = 1; c.splits = 0; c.comets = 1; c.wave = CQK.wave0;
+        c.len = CQK.len; c.blast = CQK.blast0; c.rays = 1; c.splits = 0; c.comets = CQK.comet0; c.wave = CQK.wave0;
         cqSpawn(c, i, CENTER_X + (rng() - 0.5) * 120, i === 0 ? CQ_T + 90 : CQ_B - 90, true);
         for (let k = 0; k < c.buff * 4; k++) cqLevel(c, true); // her BUFF = 4 isabetlik güçle başlar
       });
@@ -4580,7 +4591,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       const o = countries.find((k) => k !== c);
       if (!o || !arc.need) return 1;
       const me = countries.indexOf(c), ratio = (arc.ema[me] + 8) / (arc.ema[1 - me] + 8);
-      const dda = Math.max(0.3, Math.min(3.2, Math.pow(ratio, CQK.dda))); // hızlı alan yavaş ateş eder
+      const dda = Math.max(CQK.ddaMin, Math.min(3.2, Math.pow(ratio, CQK.dda))); // hızlı alan yavaş ateş eder (yavaş olanı çok az hızlandırır)
       const gap = (o.locks - c.locks) / arc.need + (0.5 * (o.count - c.count)) / arc.total;
       return dda * (gap > 0 ? 1 / (1 + CQK.rubber * gap) : 1 + CQK.rubberLead * Math.min(1, -gap));
     }
@@ -4622,13 +4633,16 @@ If you want to offset all timestamps of a track such that the first one is zero,
     function cqFireSpecial(f, ang) {
       const c = f.c, shot = { got: 0, left: 0, c, f };
       if (c.abil === "comet") {
-        const n = c.comets;
+        // sahada en fazla c.comets kadar yıldız olur; atış sadece eksikleri tamamlar (en çok 3)
+        const active = arc.comets.reduce((k, m) => k + (m.c === c ? 1 : 0), 0);
+        const n = Math.min(3, c.comets - active);
         for (let i = 0; i < n; i++) {
-          const a = ang + (n > 1 ? (i / (n - 1) - 0.5) * Math.min(2.4, 0.35 * n) : 0) + (rng() - 0.5) * 0.25;
+          const a = ang + (n > 1 ? (i / (n - 1) - 0.5) * 0.9 : 0) + (rng() - 0.5) * 0.25;
           arc.comets.push({ x: f.x, y: f.y, vx: Math.cos(a) * CQ_COMET_SPEED, vy: Math.sin(a) * CQ_COMET_SPEED, curl: (rng() - 0.5) * 7,
                             t0: simTime, life: CQK.cometLife + (c.rage ? 0.3 : 0), team: f.team, c, shot, last: -1, trail: dryRun ? null : [] });
           shot.left++;
         }
+        if (!n) return;
       } else {
         arc.waves.push({ x: f.x, y: f.y, r: 0, max: c.wave + (c.rage ? 90 : 0), team: f.team, c, shot });
         shot.left++;
@@ -4638,7 +4652,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
     function cqShotDone(shot) {
       if (--shot.left > 0) return;
       const c = shot.c;
-      if (shot.got >= 1) { cqLevel(c, false); shot.f.hitT = simTime; }
+      if (shot.got >= 1) { if (c.abil !== "comet") cqLevel(c, false); shot.f.hitT = simTime; }
       if (shot.got >= 3) shakeAmount = Math.max(shakeAmount, Math.min(22, 3 + shot.got * 0.5) * (c.rage ? 1.5 : 1));
       if (!dryRun && shot.got >= 22) { arc.texts = arc.texts.filter((tx) => !tx.cq); arcText(`+${shot.got}`, shot.f.x, shot.f.y - 20, cqLight(c), Math.min(44, 18 + shot.got * 0.5), 0.6); arc.texts[arc.texts.length - 1].cq = true; }
     }
@@ -4649,9 +4663,31 @@ If you want to offset all timestamps of a track such that the first one is zero,
         m.x += m.vx * dt; m.y += m.vy * dt;
         if (m.x < CQ_L || m.x > CQ_R) { m.vx = -m.vx; m.x = Math.max(CQ_L, Math.min(CQ_R, m.x)); }
         if (m.y < CQ_T || m.y > CQ_B) { m.vy = -m.vy; m.y = Math.max(CQ_T, Math.min(CQ_B, m.y)); }
-        const k = cqCellAt(m.x, m.y);
-        if (k !== m.last) { if (cqTake(k, m.team, m.c.rage)) m.shot.got++; m.last = k; }
-        if (m.trail) { m.trail.push(m.x, m.y); if (m.trail.length > 22) m.trail.splice(0, 2); }
+        // düşman hücresine çarpınca: o hücreyi + birkaç komşusunu al, sonra geri sek (kendi toprağında serbest uçar)
+        const k = cqCellAt(m.x, m.y), cell = arc.cells[k];
+        if (k >= 0 && cell.own !== m.team) {
+          let g = 0;
+          if (!cell.lock || m.c.rage) {
+            for (const j of cqCellsNear(m.x, m.y, CQK.cometHit)) if (cqTake(j, m.team, m.c.rage)) { g++; arc.cells[j].held = simTime - (arc.holdNow || CQK.hold) * CQK.cometLock; }
+            if (cqTake(k, m.team, m.c.rage)) { g++; arc.cells[k].held = simTime - (arc.holdNow || CQK.hold) * CQK.cometLock; }
+          }
+          m.shot.got += g;
+          if (g >= 1) cqLevel(m.c, false); // her başarılı çarpma bir isabet
+          let nx = m.x - cell.x, ny = m.y - cell.y;
+          const nl = Math.hypot(nx, ny);
+          if (nl > 0.001) {
+            nx /= nl; ny /= nl;
+            const vn = m.vx * nx + m.vy * ny;
+            if (vn < 0) { m.vx -= 2 * vn * nx; m.vy -= 2 * vn * ny; }
+            else { m.vx = -m.vx; m.vy = -m.vy; }
+          } else { m.vx = -m.vx; m.vy = -m.vy; }
+          m.x -= m.vx * dt * 0.5; m.y -= m.vy * dt * 0.5;
+          m.bounces = (m.bounces || 0) + 1;
+          if (!dryRun && particles.length < 220) createParticles(m.x, m.y, cqLight(m.c), 2);
+          if (m.bounces >= CQK.cometBounces + (m.c.rage ? 3 : 0)) m.life = 0; // her yıldızın sınırlı çarpma hakkı var
+        }
+        m.last = k;
+        if (m.trail) { m.trail.push(m.x, m.y); if (m.trail.length > 28) m.trail.splice(0, 2); }
         if (simTime - m.t0 >= m.life) { m.dead = true; cqShotDone(m.shot); if (!dryRun && particles.length < 260) createParticles(m.x, m.y, cqLight(m.c), 3); }
       }
       arc.comets = arc.comets.filter((m) => !m.dead);
@@ -4922,9 +4958,14 @@ If you want to offset all timestamps of a track such that the first one is zero,
         const col = cqLight(m.c);
         ctx.beginPath(); ctx.moveTo(m.trail[0], m.trail[1]);
         for (let i = 2; i < m.trail.length; i += 2) ctx.lineTo(m.trail[i], m.trail[i + 1]);
-        ctx.strokeStyle = col; ctx.globalAlpha = 0.85; ctx.lineWidth = 2.2; ctx.stroke();
-        ctx.globalAlpha = 1; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(m.x, m.y, 4.5, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(m.x, m.y, 2, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 0.9; ctx.strokeStyle = "rgba(0,0,0,0.55)"; ctx.lineWidth = 6; ctx.stroke();
+        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 3.2; ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.shadowColor = m.c.color; ctx.shadowBlur = 14;
+        ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(m.x, m.y, 7, 0, Math.PI * 2); ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.lineWidth = 2.5; ctx.strokeStyle = "#0a0a0a"; ctx.stroke();
+        ctx.fillStyle = m.c.color; ctx.beginPath(); ctx.arc(m.x, m.y, 3.2, 0, Math.PI * 2); ctx.fill();
       }
       for (const w of arc.waves) {
         const k = w.r / w.max;

@@ -4447,6 +4447,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
     const CQ_SPEED = 235, CQ_FR = 17, CQ_UR = 10, CQ_MAX_UNITS = 90;
     const CQ_RAGE_ON = 0.15, CQ_RAGE_OFF = 0.38; // LAST STAND: %15'in altı (kilitleri bile kırar), %38'i geçince biter
     const CQ_LASER_LIFE = 0.32;
+    const CQ_PLAY_SPEED = 1.5; // videoda maç 1,5x hızlı oynar (simülasyon/denge aynı)
     const CQ_COMET_SPEED = 560, CQ_WAVE_SPEED = 620;
     const CQ_FINAL_CD = 5, CQ_FINAL_COUNT = 2.2; // son 5 sn geri sayım, sonra 2,2 sn'lik FINAL COUNT (kilitler sayılır)
     const CQK = { ric: 55, spread: 2, bomb: 12, split: 9, cd: 0.34, len: 230, blast0: 55, spreadLen: 2.0, fan: 0.09, hold: 3.5, speed: 470, tempoK: 18, holdT0: 10, holdT1: 34, holdEnd: 0.5, bombCd: 0.55, cometEvery: 2, cometLife: 6, cometMax: 24, cometHit: 30, cometBounces: 24, comet0: 3, cometLock: 0.75, wave0: 80, waveGrow: 7.5, waveMax: 400,
@@ -4573,7 +4574,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       c.grow = (c.grow || 0) + 1;
       if (c.abil === "comet") { if (c.grow % CQK.cometEvery === 0) c.comets = Math.min(CQK.cometMax, c.comets + 1); }
       else if (c.abil === "wave") c.wave = Math.min(CQK.waveMax, c.wave + CQK.waveGrow);
-      else if (c.abil === "ricochet") c.len = Math.min(6000, c.len + CQK.ric);
+      else if (c.abil === "ricochet") c.len = Math.min(3000, c.len + CQK.ric);
       else if (c.abil === "bomber") c.blast = Math.min(230, c.blast + CQK.bomb);
       else if (c.abil === "spread" && c.grow % CQK.spread === 0) c.rays = Math.min(36, c.rays + 1);
       else if (c.abil === "splitter" && c.grow % CQK.split === 0) {
@@ -4734,6 +4735,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       }
       if (got >= 3) shakeAmount = Math.max(shakeAmount, Math.min(22, (f.main ? 4 : 2) + got * 0.55) * (c.rage ? 1.5 : 1));
       if (got >= 30 && !dryRun) arc.white = Math.max(arc.white || 0, Math.min(0.22, got / 200));
+      if (got >= 20) arc.zoom = Math.max(arc.zoom || 0, Math.min(0.07, got / 650));
       if (f.main || rng() < 0.25) { playSound("snap"); playMelody(0.05); }
     }
     function cqClash(a, b) {
@@ -4746,7 +4748,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
         if (particles.length < 260 && big) { createParticles(mx, my, a.c.color, 10); createParticles(mx, my, b.c.color, 10); }
         if (a.main && b.main) arcText("CLASH!", mx, my - 30, "#ffffff", 24, 0.7);
       }
-      if (big) { shakeAmount = Math.max(shakeAmount, 16); playSound("clang"); playSound("boom"); }
+      if (big) { shakeAmount = Math.max(shakeAmount, 16); arc.zoom = Math.max(arc.zoom || 0, 0.045); playSound("clang"); playSound("boom"); }
       else { shakeAmount = Math.max(shakeAmount, 4); if (rng() < 0.3) playSound("clang"); }
     }
     function conquestStep(dt) {
@@ -4754,7 +4756,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       // geri sayım + FINAL COUNT
       if (!winner && !arc.finalT && t >= CQ_TIME - CQ_FINAL_CD) {
         const cd = Math.ceil(CQ_TIME - t);
-        if (cd !== arc.cd) { arc.cd = cd; playSound("clang"); playSound(cd <= 2 ? "boom" : "snap"); shakeAmount = Math.max(shakeAmount, 6 + (CQ_FINAL_CD - cd) * 2); }
+        if (cd !== arc.cd) { arc.cd = cd; playSound("clang"); playSound(cd <= 2 ? "boom" : "snap"); shakeAmount = Math.max(shakeAmount, 6 + (CQ_FINAL_CD - cd) * 2); arc.zoom = Math.max(arc.zoom || 0, 0.025 + (CQ_FINAL_CD - cd) * 0.012); }
       }
       if (!winner && !arc.finalT && t >= CQ_TIME) { arc.finalT = t; arc.cd = 0; playSound("boom"); playSound("power"); shakeAmount = 18; }
       const tempo = 1 + Math.max(0, t - 6) / CQK.tempoK;
@@ -4762,9 +4764,11 @@ If you want to offset all timestamps of a track such that the first one is zero,
         const sh = c.count / arc.total;
         if (!c.rage && sh < CQ_RAGE_ON) {
           c.rage = true;
+          if (t - (c.rageAnnT || -99) < 5) continue; // duyuru en fazla 5 sn'de bir (eşik etrafında gidip gelince spam olmasın)
+          c.rageAnnT = t;
           arcFeed(`🔥 ${c.name} LAST STAND — LOCKS BREAK`, c.color);
           if (!dryRun) { const fs = arc.fighters.filter((f) => f.c === c && f.main); for (const f of fs) { createParticles(f.x, f.y, "#f97316", 24); arcText("RAGE!", f.x, f.y - 30, "#f97316", 26, 0.9); } }
-          shakeAmount = Math.max(shakeAmount, 20); if (!dryRun) arc.white = 0.35; playSound("power"); playSound("boom");
+          shakeAmount = Math.max(shakeAmount, 20); arc.zoom = 0.09; if (!dryRun) arc.white = 0.35; playSound("power"); playSound("boom");
         } else if (c.rage && sh > CQ_RAGE_OFF) c.rage = false;
       }
       for (const f of arc.fighters) {
@@ -4806,6 +4810,12 @@ If you want to offset all timestamps of a track such that the first one is zero,
         }
       }
       if (!arc.finalT) cqSpecialStep(dt);
+      arc.zoom = (arc.zoom || 0) * Math.exp(-dt * 7);
+      if (!dryRun) for (const f of arc.fighters) { // hareket izi
+        f.tr = f.tr || [];
+        f.trN = (f.trN || 0) + 1;
+        if (f.trN % 2 === 0) { f.tr.push(f.x, f.y); if (f.tr.length > (f.main ? 20 : 10)) f.tr.splice(0, 2); }
+      }
       { const d = Math.exp(-dt / CQK.ddaTau); arc.ema[0] *= d; arc.ema[1] *= d; }
       if (!dryRun) arc.lasers = arc.lasers.filter((l) => t - l.t0 < CQ_LASER_LIFE);
       cqCount();
@@ -4820,11 +4830,14 @@ If you want to offset all timestamps of a track such that the first one is zero,
       }
       if (!winner) {
         const [A, B] = countries;
+        const prevLead = arc.leader;
         arcTrackLeader(A.count > B.count ? A.id : B.id, dt);
+        if (prevLead && arc.leader !== prevLead && (!arc.pulse || t - arc.pulse.t > 0.8)) { const L = countries.find((c) => c.id === arc.leader); arc.pulse = { t, color: cqLight(L) }; arc.zoom = Math.max(arc.zoom || 0, 0.02); }
         const lockW = countries.find((c) => c.locks >= arc.need);
         if (lockW) { arc.locked = true; arcFeed(`🔒 ${lockW.name} LOCKED HALF THE BOARD`, lockW.color); arcEliminate(countries.find((c) => c !== lockW)); }
         else if (arc.finalT && t >= arc.finalT + CQ_FINAL_COUNT) {
-          const w = A.locks !== B.locks ? (A.locks > B.locks ? A : B) : A.count > B.count ? A : B;
+          const sa = A.count + A.locks, sb = B.count + B.locks; // final skoru: hücre + kilit (kilitli hücre 2 sayılır)
+          const w = sa !== sb ? (sa > sb ? A : B) : A.locks >= B.locks ? A : B;
           arc.finalW = w; arcEliminate(countries.find((c) => c !== w));
         }
       }
@@ -4857,13 +4870,14 @@ If you want to offset all timestamps of a track such that the first one is zero,
         ctx.strokeStyle = "#facc15"; ctx.lineWidth = 2.5; ctx.stroke();
         ctx.font = `800 18px ui-monospace, Menlo, Consolas, monospace`; ctx.fillStyle = "#facc15"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
         ctx.fillText("FINAL COUNT", mx, y0 + 22);
+        ctx.font = `700 10px ${UI_FONT}`; ctx.fillStyle = "#a3a3a3"; ctx.fillText("CELLS + LOCKS", mx, y0 + 38);
         [A, B].forEach((c, i) => {
-          const cx = mx + (i ? 72 : -72), n = Math.round(c.locks * ease), done = k >= 1, isW = done && arc.finalW === c;
+          const cx = mx + (i ? 72 : -72), n = Math.round((c.count + c.locks) * ease), done = k >= 1, isW = done && arc.finalW === c;
           const pop = isW ? 1 + 0.08 * Math.sin(t * 14) : 1;
           ctx.save(); ctx.translate(cx, y0 + 80); ctx.scale(pop, pop);
           roundRectPath(ctx, -52, -38, 104, 76, 10); ctx.fillStyle = "#0a0a0a"; ctx.fill();
           ctx.strokeStyle = c.color; ctx.lineWidth = isW ? 4 : 2; ctx.stroke();
-          ctx.font = `900 54px ui-monospace, Menlo, Consolas, monospace`; ctx.fillStyle = cqLight(c); ctx.fillText(String(n), 0, 2);
+          ctx.font = `900 46px ui-monospace, Menlo, Consolas, monospace`; ctx.fillStyle = cqLight(c); ctx.fillText(String(n), 0, 2);
           ctx.restore();
           ctx.font = `800 12px ${UI_FONT}`; ctx.fillStyle = "#ffffff"; ctx.fillText(c.name, cx, y0 + 134, 140);
         });
@@ -4917,6 +4931,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
         ctx.fillStyle = `rgb(${Math.min(255, Math.round(r * m + 50 * fl))},${Math.min(255, Math.round(g * m + 50 * fl))},${Math.min(255, Math.round(b * m + 50 * fl))})`;
         ctx.fill();
         ctx.strokeStyle = c.lock ? `rgb(${Math.min(255, r + 60)},${Math.min(255, g + 60)},${Math.min(255, b + 60)})` : `rgba(0,0,0,0.18)`; ctx.lineWidth = c.lock ? 2.4 : 1; ctx.stroke();
+        if (fl > 0.55) { ctx.strokeStyle = `rgba(255,255,255,${Math.min(1, (fl - 0.55) * 2.4)})`; ctx.lineWidth = 2.6; ctx.stroke(); }
       }
       ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2.2; ctx.shadowColor = "rgba(255,255,255,0.6)"; ctx.shadowBlur = 6;
       ctx.beginPath();
@@ -4972,6 +4987,18 @@ If you want to offset all timestamps of a track such that the first one is zero,
         ctx.globalAlpha = 1 - 0.6 * k;
         ctx.strokeStyle = cqLight(w.c); ctx.lineWidth = 7; ctx.beginPath(); ctx.arc(w.x, w.y, w.r, 0, Math.PI * 2); ctx.stroke();
         ctx.strokeStyle = "rgba(0,0,0,0.6)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(w.x, w.y, w.r + 5, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.restore();
+      // hareket izleri
+      ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "round";
+      for (const f of arc.fighters) {
+        if (!f.tr || f.tr.length < 6) continue;
+        const col = cqLight(f.c), n = f.tr.length / 2;
+        for (let i = 1; i < n; i++) {
+          ctx.globalAlpha = (i / n) * (f.main ? 0.55 : 0.35);
+          ctx.strokeStyle = col; ctx.lineWidth = (f.main ? f.r * 1.1 : f.r * 0.7) * (i / n);
+          ctx.beginPath(); ctx.moveTo(f.tr[2 * i - 2], f.tr[2 * i - 1]); ctx.lineTo(f.tr[2 * i], f.tr[2 * i + 1]); ctx.stroke();
+        }
       }
       ctx.restore();
       // dövüşçüler (sürü küçük, ana dövüşçü büyük)
@@ -5263,6 +5290,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       ctx.fillStyle = "#050507";
       ctx.fillRect(0, 0, W, H);
       if (shakeAmount > 0) ctx.translate((Math.random() - 0.5) * shakeAmount, (Math.random() - 0.5) * shakeAmount);
+      if (arc.mode === "conquest" && arc.zoom > 0.002) { const zx = CENTER_X, zy = (CQ_T + CQ_B) / 2, z = 1 + arc.zoom; ctx.translate(zx, zy); ctx.scale(z, z); ctx.translate(-zx, -zy); }
       if (arc.mode === "weapons") drawWeaponsArena();
       else if (arc.mode === "escape") drawEscapeArena();
       else if (arc.mode === "buckets") drawBucketsArena();
@@ -5301,6 +5329,13 @@ If you want to offset all timestamps of a track such that the first one is zero,
         ctx.restore();
       }
       ctx.restore();
+      if (arc.mode === "conquest" && arc.pulse) { // liderlik değişince ekran kenarında lider renginde nabız
+        const a = 1 - (simTime - arc.pulse.t) / 0.55;
+        if (a > 0) {
+          ctx.save(); ctx.globalAlpha = a * 0.85; ctx.strokeStyle = arc.pulse.color; ctx.lineWidth = 14 * a + 4;
+          ctx.shadowColor = arc.pulse.color; ctx.shadowBlur = 30; ctx.strokeRect(2, 2, W - 4, H - 4); ctx.restore();
+        }
+      }
       // mod paneli
       if (arc.mode === "weapons") drawWeaponsBars();
       else if (arc.mode === "escape") drawArcStandings(escapeStandings().slice(0, 5), (c) => (c.done ? "OUT ✅" : `RING ${c.lvl + 1}`));
@@ -7886,8 +7921,9 @@ If you want to offset all timestamps of a track such that the first one is zero,
         const lineupForText = countries.map((c) => ({ id: c.id, name: c.name, team: c.team }));
         const infoTextPre = buildInfoText(lineupForText);
         const titlePre = fitTitle(buildTitle(lineupForText)).title;
-        const expectedEnd = (lastGen && lastGen.end ? lastGen.end : 40) + RECORD_TAIL + introS;
-        const stepsPerFrame = Math.round(1 / (PHYS_DT * VIDEO_FPS));
+        const PLAY = settings.mode === "conquest" ? CQ_PLAY_SPEED : 1; // video saniyesi başına simülasyon saniyesi
+        const expectedEnd = ((lastGen && lastGen.end ? lastGen.end : 40) + RECORD_TAIL) / PLAY + introS;
+        const stepsPerFrame = Math.round(PLAY / (PHYS_DT * VIDEO_FPS));
         const frameUs = 1e6 / VIDEO_FPS;
         let frame = 0;
         const encodeNow = async () => {
@@ -7948,7 +7984,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
           if (winner && simTime - winnerTime >= RECORD_TAIL) break;
           if (simTime > 90) break;
           if (frame % 15 === 0) {
-            const pct = Math.min(99, Math.round((100 * (simTime + introS)) / expectedEnd));
+            const pct = Math.min(99, Math.round((100 * (simTime / PLAY + introS)) / expectedEnd));
             setExportStatus("RENDERING VIDEO", `Frames ${pct}%<br />Keep this tab open`);
             recordBtn.textContent = `Rendering ${pct}%`;
             await nextTick();
@@ -7964,10 +8000,9 @@ If you want to offset all timestamps of a track such that the first one is zero,
           setExportStatus("RENDERING VIDEO", "Mixing audio...");
           recordBtn.textContent = "Mixing audio...";
           await nextTick();
-          const evs = hook
-            ? [{ type: "boom", t: 0.02, v: 0.5 }, { type: "rewind", t: HOOK_DUR, v: 0 }, ...soundEvents.map((e) => ({ ...e, t: e.t + introS }))]
-            : soundEvents;
-          const music = settings.music !== false ? { seed, end: duration, drop: hook ? introS : 0.9, win: winner ? winnerTime + introS : 0 } : null;
+          const mainEvs = soundEvents.map((e) => ({ ...e, t: e.t / PLAY + introS }));
+          const evs = hook ? [{ type: "boom", t: 0.02, v: 0.5 }, { type: "rewind", t: HOOK_DUR, v: 0 }, ...mainEvs] : mainEvs;
+          const music = settings.music !== false ? { seed, end: duration, drop: hook ? introS : 0.9, win: winner ? winnerTime / PLAY + introS : 0 } : null;
           const buf = await renderAudio(evs, duration, music);
           const aenc = new AudioEncoder({
             output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),

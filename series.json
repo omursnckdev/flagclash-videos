@@ -1,0 +1,32 @@
+{
+ "fight": 2,
+ "champ": "TR",
+ "streak": 1,
+ "rematch": null,
+ "abil": {
+  "TR": "ricochet",
+  "ID": "splitter"
+ },
+ "buffs": {
+  "TR": 1
+ },
+ "queue": [],
+ "history": [
+  {
+   "n": 1,
+   "a": "TR",
+   "b": "ID",
+   "tag": "first",
+   "winner": "ID",
+   "date": "2026-12-17 20:56"
+  },
+  {
+   "n": 2,
+   "a": "TR",
+   "b": "ID",
+   "tag": "rematch",
+   "winner": "TR",
+   "date": "2026-12-18 20:57"
+  }
+ ]
+}

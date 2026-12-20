@@ -889,6 +889,18 @@ If you want to offset all timestamps of a track such that the first one is zero,
           osc.connect(g); g.connect(out);
           osc.start(when); osc.stop(when + 0.34);
         });
+      } else if (type === "tnote") { // müziksiz/canlı: eski yükselen nota
+        synth(ac, out, "note", when, Math.min(23, 3 + (v | 0) * 3) / 24);
+      } else if (type === "mnote") { // v = frekans (Hz): beat'in tonunda parlak pluck + çan
+        [[v, "triangle", 0.2, 0.3], [v * 2, "sine", 0.07, 0.22], [v * 3.01, "sine", 0.025, 0.12]].forEach(([f, ty, gv, d]) => {
+          const osc = ac.createOscillator(), g = ac.createGain();
+          osc.type = ty; osc.frequency.value = f;
+          g.gain.setValueAtTime(0.0001, when);
+          g.gain.linearRampToValueAtTime(gv, when + 0.004);
+          g.gain.exponentialRampToValueAtTime(0.001, when + d);
+          osc.connect(g); g.connect(out);
+          osc.start(when); osc.stop(when + d + 0.02);
+        });
       } else if (type === "clang") {
         [1250, 1870, 2630].forEach((f, i) => {
           const osc = ac.createOscillator(), g = ac.createGain();
@@ -4186,7 +4198,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
         createParticles(x, y, "#ffffff", 4 + k);
         if (k >= 3) { arc.texts = arc.texts.filter((tx) => !tx.merge); arcText(c.name, x, y - nb.r - 8, c.color, 14 + k, 0.9); arc.texts[arc.texts.length - 1].merge = true; }
       }
-      playSound("note", Math.min(23, 3 + k * 3) / 24);
+      playSound("tnote", k); // birleşme basamağı: her basamakta daha tiz (müzikle aynı tonda)
       if (k >= 5) { playSound("boom"); shakeAmount = Math.max(shakeAmount, 3 + k); }
       if (k > arc.maxTier) {
         arc.maxTier = k;
@@ -5317,6 +5329,37 @@ If you want to offset all timestamps of a track such that the first one is zero,
       ctx.fillStyle = color; ctx.fillText(text, 0, 0);
       ctx.restore();
     }
+    // Açılış hook bandı (20 Aralık 2026, viral kalıplar): üstte İngilizce + altında Türkçe tek satır.
+    // Tırmanma ("Every hit, it gets STRONGER"), sayı + tek soru ("12 countries. 1 survives."), az vs çok ("Can 1 country beat 100,000?").
+    function trNum(n) { return fmtN(n).replace(/,/g, "."); }
+    function trAcc(n) { // Türkçe belirtme hâli eki: 5'i, 3'ü, 6'yı, 50'yi, 100.000'i
+      const ones = ["", "i", "yi", "ü", "ü", "i", "yı", "yi", "i", "u"], tens = ["", "u", "yi", "u", "ı", "yi", "ı", "i", "i", "ı"];
+      if (n % 1000 === 0) return "'i";
+      if (n % 100 === 0) return "'ü";
+      return "'" + (n % 10 ? ones[n % 10] : tens[Math.floor(n / 10) % 10]);
+    }
+    function hookLine() {
+      const m = settings.mode, n = countries.length;
+      if (m === "weapons" || m === "conquest") return { en: "Every hit, it gets STRONGER ⚔️", tr: "Her vuruşta GÜÇLENİYOR ⚔️", c: "#f97316" };
+      if (m === "horde") { const k = hordeSize(); return { en: `Can 1 country beat ${fmtN(k)}? 🤯`, tr: `1 ülke ${trNum(k)}${trAcc(k)} yenebilir mi? 🤯`, c: "#facc15" }; }
+      if (m === "onevsn") { const k = Math.max(1, n - 1); return { en: `Can 1 country beat ${k} countries? 🤯`, tr: `1 ülke ${k} ülkeyi yenebilir mi? 🤯`, c: "#facc15" }; }
+      if (m === "merge") return { en: "Every merge, it gets BIGGER 👑", tr: "Her birleşmede BÜYÜYOR 👑", c: "#facc15" };
+      const win = m === "race" || m === "escape" || m === "buckets";
+      const [k, en, tr] = m === "rps" ? [3, "sides", "taraf"] : m === "teams" ? [2, "teams", "takım"] : m === "empires" ? [n, "empires", "imparatorluk"] : [n, "countries", "ülke"];
+      const em = { race: "🏁", escape: "🌀", buckets: "🪣", rps: "✂️", plinko: "🎯", swarm: "🧬" }[m] || "🌍";
+      return { en: `${k} ${en}. 1 ${win ? "wins" : "survives"}. Which one? ${em}`, tr: `${k} ${tr}. 1'i ${win ? "kazanır" : "hayatta kalır"}. Hangisi? ${em}`, c: "#38bdf8" };
+    }
+    function drawHookBanner() {
+      const L = hookLine();
+      if (!L) return;
+      ctx.save();
+      roundRectPath(ctx, 14, 64, W - 28, 94, 18);
+      ctx.fillStyle = "rgba(6,6,10,0.92)"; ctx.fill();
+      ctx.strokeStyle = L.c; ctx.lineWidth = 2.5; ctx.stroke();
+      hookText(L.en, 95, 32, "#ffffff", L.c);
+      hookText(L.tr, 136, 24, L.c);
+      ctx.restore();
+    }
     // 1) Hook karesi: o anın dondurulmuş görüntüsü + büyük yazı + yalnız kalanın etrafında halka
     function drawHookFrame(img, hook, spots, ts) {
       const z = 1 + 0.05 * (ts / HOOK_DUR), fy = 0.46;
@@ -5341,6 +5384,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       hookText(hook.big, 214, 70, "#ffffff", hook.color);
       ctx.restore();
       hookText(hook.sub + (ts > 0.6 ? " 👀" : ""), 272, 26, hook.color);
+      drawHookBanner();
     }
     // 2) Geri sarma: kareler tersten, VHS çizgileri, "HOW DID IT GET HERE?"
     function drawRewindFrame(bmp, u, simT) {
@@ -5367,6 +5411,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       ctx.shadowColor = "#000"; ctx.shadowBlur = 6;
       ctx.fillText(`◀◀ REW  ${Math.max(0, simT).toFixed(1).padStart(4, "0")}s`, 22, 204);
       ctx.restore();
+      drawHookBanner();
     }
     // 3) Ana bölümde o ana gelince: küçük hatırlatma
     function drawHookCallout() {
@@ -6586,6 +6631,12 @@ If you want to offset all timestamps of a track such that the first one is zero,
       const m = settings.mode;
       const font = (size) => `900 ${size}px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`;
       const vs = (a, b, mid) => ({ size: 32, segs: [{ t: a.name, c: a.color, glow: 1 }, { t: mid || "VS", c: "#ffffff", size: 24 }, { t: b.name, c: b.color, glow: 1 }] });
+      // Flashback hook yoksa (ya da canlı önizlemede) EN + TR hook satırı başlığın en üstünde
+      const banner = !hookNow && hookLine();
+      if (banner) {
+        rows.push({ size: 28, segs: [{ t: banner.en, c: "#ffffff", glow: 1 }] });
+        rows.push({ size: 22, segs: [{ t: banner.tr, c: banner.c }] });
+      }
       if (m === "teams") rows.push(vs(curTeams.A, curTeams.B));
       else if (m === "onevsn") {
         rows.push({ size: 20, segs: [{ t: `1 VS ${countries.length - 1}`, c: "#facc15" }] });
@@ -6613,14 +6664,14 @@ If you want to offset all timestamps of a track such that the first one is zero,
       } else if (m === "weapons") {
         rows.push({ size: 34, segs: [{ t: "⚔️ WEAPON DUEL", c: "#facc15", glow: 1 }] });
         if (countries.length === 2 && countries[0].weapon) rows.push({ size: 26, segs: [{ t: countries[0].name, c: countries[0].color, glow: 1 }, { t: "VS", c: "#ffffff", size: 20 }, { t: countries[1].name, c: countries[1].color, glow: 1 }] });
-        rows.push({ size: 16, segs: [{ t: "every hit makes the weapon stronger", c: "#d4d4d4" }] });
+        if (!banner) rows.push({ size: 16, segs: [{ t: "every hit makes the weapon stronger", c: "#d4d4d4" }] });
       } else if (m === "escape") {
         rows.push({ size: 34, segs: [{ t: "🌀 ESCAPE THE RINGS", c: "#38bdf8", glow: 1 }] });
         rows.push({ size: 18, segs: [{ t: "FIRST ONE OUT WINS!", c: "#ffffff" }] });
       } else if (m === "horde") {
         rows.push({ size: 40, segs: [{ t: `1 VS ${fmtN(hordeSize())}`, c: "#facc15", glow: 1 }] });
         if (countries.length === 2) rows.push({ size: 24, segs: [{ t: countries[0].name, c: countries[0].color, glow: 1 }, { t: "VS", c: "#ffffff", size: 18 }, { t: countries[1].name, c: countries[1].color, glow: 1 }] });
-        rows.push({ size: 16, segs: [{ t: "can one ball beat the whole army? 🤯", c: "#ffffff" }] });
+        if (!banner) rows.push({ size: 16, segs: [{ t: "can one ball beat the whole army? 🤯", c: "#ffffff" }] });
       } else if (m === "rps") {
         rows.push({ size: 46, segs: [{ t: "WHO WINS?", c: "#ffffff", glow: 1 }] });
         const sh = rpsTheme().show.map((id) => countries.find((k) => k.id === id)).filter(Boolean);
@@ -7683,7 +7734,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       if (m === "onevsn") {
         const A = lineup.filter((k) => k.team === "A"), B = lineup.filter((k) => k.team === "B");
         const hero = name(A[0].id);
-        return `${hero} vs ${curTeams.B.name === "THE WORLD" ? "the World" : curTeams.B.name} (1 vs ${B.length})${sp ? " ⚡" : ""}${mapTag} — Can ${hero} survive? ${flagsText(A)} 🆚 ${flagsText(B)} ${tail} #1vs${B.length} ${countryTag(A[0].id)}`;
+        return `Can 1 country beat ${B.length}? 🤯 ${hero} vs ${curTeams.B.name === "THE WORLD" ? "the World" : curTeams.B.name}${sp ? " ⚡" : ""}${mapTag} ${flagsText(A)} 🆚 ${flagsText(B)} ${tail} #1vs${B.length} ${countryTag(A[0].id)}`;
       }
       if (m === "streak" && curMatchInfo) {
         const home = name(settings.streak.home);
@@ -7705,15 +7756,15 @@ If you want to offset all timestamps of a track such that the first one is zero,
         const RM = raceMap();
         const mt = settings.raceMap && settings.raceMap !== "mixed" ? ` ${RM.label}` : "";
         const rt = RM.hard ? " #hardcore" : "";
-        return `Country Marble Race 🏁${mt} — ${TITLE_PREFIX} ${flagsText(lineup)} ${tail}${rt}`;
+        return `${lineup.length} Countries, 1 Wins: Which One? 🏁 Marble Race${mt} ${flagsText(lineup)} ${tail}${rt}`;
       }
       if (m === "weapons") {
         const W2 = (c) => { const k = countries.find((x) => x.id === c.id); return k && k.weapon ? " " + WEAPONS[k.weapon.type].emoji : ""; };
-        if (lineup.length === 2) return `${name(lineup[0].id)}${W2(lineup[0])} vs ${name(lineup[1].id)}${W2(lineup[1])} — Weapon Duel ⚔️ ${ask} ${flagsText([lineup[0]])} 🆚 ${flagsText([lineup[1]])} ${tail}${duoTags}`;
-        return `Weapon Ball Battle ⚔️ ${lineup.length} countries — ${TITLE_PREFIX} ${flagsText(lineup)} ${tail}`;
+        if (lineup.length === 2) return `${name(lineup[0].id)}${W2(lineup[0])} vs ${name(lineup[1].id)}${W2(lineup[1])} but every hit makes it STRONGER ⚔️ ${ask} ${flagsText([lineup[0]])} 🆚 ${flagsText([lineup[1]])} ${tail}${duoTags}`;
+        return `${lineup.length} Countries, 1 Survives — Every Hit, It Gets STRONGER ⚔️ ${flagsText(lineup)} ${tail}`;
       }
-      if (m === "escape") return `Escape the Rings 🌀 First one out wins! ${flagsText(lineup)} ${tail}`;
-      if (m === "horde" && lineup.length === 2) return `1 ${name(lineup[0].id)} vs ${fmtN(hordeSize())} ${name(lineup[1].id)} 🤯 ${ask} ${flagsText([lineup[0]])} 🆚 ${flagsText([lineup[1]])} ${tail} #1vs${hordeSize()}${duoTags}`;
+      if (m === "escape") return `${lineup.length} Countries, 1 Escapes: Which One? 🌀 ${flagsText(lineup)} ${tail}`;
+      if (m === "horde" && lineup.length === 2) return `Can 1 ${name(lineup[0].id)} beat ${fmtN(hordeSize())} ${name(lineup[1].id)}? 🤯 ${flagsText([lineup[0]])} 🆚 ${flagsText([lineup[1]])} ${tail} #1vs${hordeSize()}${duoTags}`;
       if (m === "rps") {
         const T = rpsTheme(), sh = T.show.map((id) => `${RP_ITEMS[id].emoji} ${nice(RP_ITEMS[id].name)}`).join(" vs ");
         return `Who wins? ${sh} (${rpsSize()} each) #shorts #satisfying #simulation ${T.tag} #whowins`;
@@ -7727,10 +7778,11 @@ If you want to offset all timestamps of a track such that the first one is zero,
         const fin = lineup[lineup.length - 1];
         return `Will it merge into the FINAL FORM? 👑 ${flagsText(lineup.slice(0, -1))} ➡️ ${flagsText([fin])} ${tail} ${countryTag(fin.id)}`;
       }
-      if (m === "swarm") return `Clone Wars 🧬 Every bounce = +1 ball — ${TITLE_PREFIX} ${flagsText(lineup)} ${tail}`;
-      if (m === "buckets") return `Which country gets the most balls? 🪣 Plinko — ${flagsText(lineup)} ${tail}`;
-      if (m === "plinko") return `Plinko Elimination 🎯 Lowest bin is OUT — ${TITLE_PREFIX} ${flagsText(lineup)} ${tail}`;
+      if (m === "swarm") return `${lineup.length} Countries, 1 Survives: Which One? 🧬 Every bounce = +1 ball ${flagsText(lineup)} ${tail}`;
+      if (m === "buckets") return `${lineup.length} Countries, 1 Bucket Wins: Which One? 🪣 ${flagsText(lineup)} ${tail}`;
+      if (m === "plinko") return `${lineup.length} Countries, 1 Survives: Which One? 🎯 Plinko ${flagsText(lineup)} ${tail}`;
       if (m === "territory") return `Territory War 🎨${mapTag} Who grabs the most land? ${flagsText(lineup)} ${tail}`;
+      if (m === "classic" && lineup.length > 2) return `${lineup.length} Countries, 1 Survives: Which One? 🌍${sp ? " ⚡" : ""}${mapTag} ${flagsText(lineup)} ${tail}`;
       return `${TITLE_PREFIX}${sp ? " ⚡" : ""}${mapTag} ${flagsText(lineup)} ${tail}`;
     }
 
@@ -7946,11 +7998,17 @@ If you want to offset all timestamps of a track such that the first one is zero,
       for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = Math.tanh(k * x) / Math.tanh(k); }
       return c;
     }
-    function renderMusic(ac, out, opt) {
-      const R = mulberry32((opt.seed >>> 0) ^ 0x9e3779b9);
-      const bpm = 132 + Math.floor(R() * 14), s16 = 60 / bpm / 4;
+    // Videonun tohumundan beat'in temposu, tonu ve cowbell melodisi (müzik ve sekme notaları aynı tonda olsun)
+    const MINOR_PENTA = [0, 3, 5, 7, 10, 12, 15, 17, 19, 22]; // basamaklı yükselen notalar (merge)
+    function musicParams(seed) {
+      const R = mulberry32((seed >>> 0) ^ 0x9e3779b9);
+      const bpm = 132 + Math.floor(R() * 14);
       const rootHz = [41.2, 43.65, 46.25, 49.0, 51.9][Math.floor(R() * 5)]; // E1..G#1
       const cow = PHONK_COW[Math.floor(R() * PHONK_COW.length)];
+      return { bpm, rootHz, cow };
+    }
+    function renderMusic(ac, out, opt) {
+      const { bpm, rootHz, cow } = musicParams(opt.seed), s16 = 60 / bpm / 4;
       const cowBase = rootHz * 16; // ~4 oktav yukarı
       const T1 = opt.end, drop = opt.drop;
       // bus: filtre (drop) → saturasyon → seviye → çıkış
@@ -8030,8 +8088,19 @@ If you want to offset all timestamps of a track such that the first one is zero,
       const oac = new OAC(2, length, AUDIO_RATE);
       const out = createOutputChain(oac);
       if (music) renderMusic(oac, out, music);
+      // Müzik açıksa her sekme/çarpışma notası beat'in kendi melodisini sırayla çalar (aynı ton):
+      // toplar hızlandıkça melodi hızlanır ve tanınır hale gelir ("bouncing ball plays a song" kalıbı, telifsiz)
+      let mseq = null, mi = 0, mroot = 0;
+      if (music) {
+        const P = musicParams(music.seed);
+        mseq = [...P.cow[0], ...P.cow[1]].filter((x) => x !== null);
+        mroot = P.rootHz * 16;
+      }
       for (const e of events) {
-        if (e.t < duration - 0.05) synth(oac, out, e.type, Math.max(0, e.t), e.v);
+        if (e.t >= duration - 0.05) continue;
+        if (mseq && e.type === "note") synth(oac, out, "mnote", Math.max(0, e.t), mroot * Math.pow(2, mseq[mi++ % mseq.length] / 12));
+        else if (mseq && e.type === "tnote") synth(oac, out, "mnote", Math.max(0, e.t), mroot * Math.pow(2, MINOR_PENTA[Math.min(MINOR_PENTA.length - 1, e.v | 0)] / 12));
+        else synth(oac, out, e.type, Math.max(0, e.t), e.v);
       }
       return await oac.startRendering();
     }

@@ -7585,6 +7585,43 @@ If you want to offset all timestamps of a track such that the first one is zero,
     // takılma/kare atlama olmaz, ses temiz ve dosya küçük.
     // Tutma iyileştirmesi (20 Aralık 2026, Ömür'ün analitiği: %40 ilk saniyede kaydırıyor, 0:03-0:10 arası ve kazanandan sonra sert düşüş):
     // kazanandan sonra kısa kuyruk, açılıştaki sabit bekleme atlanır, maç hızlı oynar (conquest kendi hız eğrisini korur).
+    // KAOS PATLAMASI açılışı (20 Aralık 2026 20:30, Ömür'ün seçimi): donmuş kareli flashback hook ilk saniyede kaydırmayı
+    // %40'tan %75'e çıkardı. Yerine video ilk kareden patlamayla açılır: beyaz flaş, şok dalgası halkaları, kıvılcımlar,
+    // sert sarsıntı, içeriden dışarı zoom ve "boom" sesi. Sadece görsel/ses; maç (simülasyon) değişmez. Kapak = temiz ilk kare.
+    const CHAOS_OPEN = true;
+    const CHAOS_DUR = 0.8;              // sn (video)
+    function drawChaosOpen(u, buf) {    // u: 0→1
+      const cw = canvas.width, chh = canvas.height;
+      const z = 1 + 0.5 * Math.pow(1 - u, 3);
+      const sh = 26 * Math.pow(1 - u, 2) * (cw / W);
+      const dx = (Math.random() - 0.5) * 2 * sh, dy = (Math.random() - 0.5) * 2 * sh;
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = "#000"; ctx.fillRect(0, 0, cw, chh);
+      ctx.translate(cw / 2 + dx, chh / 2 + dy); ctx.rotate((Math.random() - 0.5) * 0.04 * (1 - u)); ctx.scale(z, z); ctx.translate(-cw / 2, -chh / 2);
+      ctx.drawImage(buf, 0, 0);
+      ctx.restore();
+      ctx.save();
+      const fl = Math.max(0, 1 - u * 3.2);
+      if (fl > 0) { ctx.fillStyle = `rgba(255,255,255,${(0.55 * fl).toFixed(3)})`; ctx.fillRect(0, 0, W, H); }
+      for (const [d, col] of [[0, "#ffffff"], [0.1, "#facc15"], [0.2, "#f97316"], [0.3, "#ef4444"]]) {
+        const k = (u - d) / 0.7;
+        if (k <= 0 || k >= 1) continue;
+        ctx.globalAlpha = 1 - k;
+        ctx.strokeStyle = col; ctx.lineWidth = 22 * (1 - k) + 2; ctx.shadowColor = col; ctx.shadowBlur = 34;
+        ctx.beginPath(); ctx.arc(CENTER_X, CENTER_Y, 18 + k * H * 0.75, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.globalAlpha = Math.max(0, 1 - u * 1.2);
+      ctx.lineCap = "round";
+      for (let i = 0; i < 46; i++) {
+        const a = i * 2.39996, sp = 0.55 + ((i * 37) % 23) / 23, r1 = (40 + u * 620 * sp), r0 = r1 - 40 - 50 * (1 - u);
+        ctx.strokeStyle = i % 3 === 0 ? "#ffffff" : i % 3 === 1 ? "#facc15" : "#fb923c";
+        ctx.lineWidth = 4 * (1 - u) + 1; ctx.shadowColor = ctx.strokeStyle; ctx.shadowBlur = 12;
+        ctx.beginPath(); ctx.moveTo(CENTER_X + Math.cos(a) * Math.max(0, r0), CENTER_Y + Math.sin(a) * Math.max(0, r0));
+        ctx.lineTo(CENTER_X + Math.cos(a) * r1, CENTER_Y + Math.sin(a) * r1); ctx.stroke();
+      }
+      ctx.restore();
+    }
     const RECORD_TAIL = 1.8;            // kazanandan sonra kaç sn daha (eskiden 4,5: izleyici sonu beklemeden çıkıyordu)
     const FAST_PLAY = 1.5;              // video oynatma hızı (simülasyon aynı): 30 sn'lik maç ≈ 20 sn video
     const INTRO_SKIP = INTRO_TIME - 0.5; // videoda bu simülasyon anından başla: toplar ilk kareden hareket etsin
@@ -8035,7 +8072,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
         exportMode = true;
         soundEvents = [];
         hookNow = null;
-        const hook = settings.hook !== false && lastGen && lastGen.seed === seed && lastGen.hook ? lastGen.hook : null; // tüm modlar
+        const hook = !CHAOS_OPEN && settings.hook !== false && lastGen && lastGen.seed === seed && lastGen.hook ? lastGen.hook : null; // kaos açılışı varken donmuş hook yok
         const HOOK_N = Math.round(HOOK_DUR * VIDEO_FPS), RW_N = Math.round(REWIND_DUR * VIDEO_FPS);
         let hookImg = null, hookSpots = [], rwBlobs = [], rwTimes = [];
         if (hook) {
@@ -8121,6 +8158,8 @@ If you want to offset all timestamps of a track such that the first one is zero,
           await nextTick();
         }
         const f0 = frame;
+        const chaosBuf = document.createElement("canvas");
+        chaosBuf.width = canvas.width; chaosBuf.height = canvas.height;
         while (true) {
           if (frame > f0) {
             if (varPlay) {
@@ -8140,6 +8179,10 @@ If you want to offset all timestamps of a track such that the first one is zero,
           draw();
           // Döngü bitişi: son LOOP_FADE saniyede ilk kareye yumuşak geçiş → video başa dikişsiz bağlanır
           if (frame === 0) { firstFrame.getContext("2d").drawImage(canvas, 0, 0); }
+          if (CHAOS_OPEN && !hook && (frame - f0) / VIDEO_FPS < CHAOS_DUR) {
+            chaosBuf.getContext("2d").drawImage(canvas, 0, 0);
+            drawChaosOpen((frame - f0) / VIDEO_FPS / CHAOS_DUR, chaosBuf);
+          }
           else if (winner) {
             const k = (simTime - winnerTime - (RECORD_TAIL - LOOP_FADE)) / LOOP_FADE;
             if (k > 0) {
@@ -8171,8 +8214,9 @@ If you want to offset all timestamps of a track such that the first one is zero,
           recordBtn.textContent = "Mixing audio...";
           await nextTick();
           const mainEvs = soundEvents.map((e) => ({ ...e, t: simToVideo(e.t) }));
-          const evs = hook ? [{ type: "boom", t: 0.02, v: 0.5 }, { type: "rewind", t: HOOK_DUR, v: 0 }, ...mainEvs] : mainEvs;
-          const music = settings.music !== false ? { seed, end: duration, drop: hook ? introS : 0.3, win: winner ? simToVideo(winnerTime) : 0 } : null;
+          const evs = hook ? [{ type: "boom", t: 0.02, v: 0.5 }, { type: "rewind", t: HOOK_DUR, v: 0 }, ...mainEvs]
+            : CHAOS_OPEN ? [{ type: "boom", t: 0.0, v: 1 }, { type: "boom", t: 0.09, v: 0.6 }, ...mainEvs] : mainEvs;
+          const music = settings.music !== false ? { seed, end: duration, drop: hook ? introS : CHAOS_OPEN ? 0.02 : 0.3, win: winner ? simToVideo(winnerTime) : 0 } : null;
           const buf = await renderAudio(evs, duration, music);
           const aenc = new AudioEncoder({
             output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),

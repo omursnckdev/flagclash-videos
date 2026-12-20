@@ -38,3 +38,5 @@ Müzik (17 Aralık 2026, tüm modlar): dışa aktarılan her videoya kodla üret
 Mod payları: 13–27 Aralık 2026 test dönemi boyunca tüm modlar eşit (gen_short.py `ALL_MODES`). Sonra izlenmelere göre yeniden ağırlıklandırılacak.
 
 Tüm modlarda video son 0,6 saniyede ilk kareye geçer (Shorts döngüsü dikişsiz olsun).
+
+İzleyici tutma güncellemesi (20 Aralık 2026, YouTube analitiğine göre: izleyicilerin %40'ı ilk saniyede kaydırıyordu, 0:03-0:10 arasında ve kazanandan sonra sert düşüş vardı): video açılıştaki sabit ~2 saniyeyi atlar (toplar ilk kareden hareket eder, başlık yazısı aksiyonun üstünde 1,2 sn daha kalır ve alt yazılar büyüdü), maç 1,5x hızlı oynar (`FAST_PLAY`; simülasyon ve denge aynı, ilk 1,2 sn 1x sonra 1 sn'de hızlanır), kazanandan sonra 1,8 sn'de biter (`RECORD_TAIL`, eskiden 4,5). Videolar ~35 sn yerine ~15-22 sn. Conquest serisi kendi hız eğrisini korur (sadece kısa kuyruk uygulanır).

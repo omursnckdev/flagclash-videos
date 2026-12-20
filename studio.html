@@ -2554,7 +2554,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
 
     // Sol: tüm parkurun ilerleme çubuğu · Sağ üst: canlı sıralama (ilk 5)
     function drawRaceSidebar() {
-      if (simTime < INTRO_TIME - 0.3 || winner) return;
+      if (simTime < introEnd() - 0.3 || winner) return; // başlık yazısıyla çakışmasın
       const x = 9, y0 = RACE_BAR_TOP, y1 = RACE_BAR_BOT;
       ctx.save();
       ctx.strokeStyle = "rgba(255,255,255,0.25)";
@@ -3080,7 +3080,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
     }
     // Sağ üst: canlı sıralama (halka seviyesi)
     function drawArcStandings(rows, label) {
-      if (simTime < INTRO_TIME - 0.3 || winner) return;
+      if (simTime < introEnd() - 0.3 || winner) return; // başlık yazısıyla çakışmasın
       ctx.save();
       const rx = W - 16, rw = 196, rh = 25;
       let ry = 70;
@@ -3519,7 +3519,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
     }
     // Üstte canlı çubuk yarışı (sıralı)
     function drawBucketsBoard() {
-      if (simTime < INTRO_TIME - 0.3 || winner) return;
+      if (simTime < introEnd() - 0.3 || winner) return; // başlık yazısıyla çakışmasın
       const st = countries.slice().sort((a, b) => b.count - a.count || a.bin - b.bin);
       arc.leaderObj = st[0].count > (st[1] ? st[1].count : -1) ? st[0] : null;
       const rows = Math.min(st.length, 7), rh = 19, y0 = 66, x0 = 22, w = W - 44;
@@ -5186,10 +5186,11 @@ If you want to offset all timestamps of a track such that the first one is zero,
     // sonra maç baştan oynar. Hook HER ZAMAN gerçek maçtan gelir: o an gösterilen taraf sonunda gerçekten kazanır.
     const HOOK_DUR = 1.7, REWIND_DUR = 1.35;
     // 20 Aralık 2026: flashback açılışı silah düellosu, plinko ve klasik çizgi modlarına da geldi (ilk saniyede kaydırma %40'tı)
-    const LOW_HOOK_MODES = ["weapons", "plinko", "classic", "teams", "empires", "onevsn", "data"];
+    const LOW_HOOK_MODES = ["weapons", "plinko", "classic", "teams", "empires", "onevsn", "data", "buckets", "escape", "race"];
     const HOOK_MODES = ["rps", "merge", "swarm", "horde", "conquest", ...LOW_HOOK_MODES];
     // Bu modlarda kazananın en zor anı scoreMatch sırasında izlenir (her adımdan sonra hookTrack)
     let hookLow = null;
+    const HOOK_EXTRA_MS = 4000; // gerçek comeback'li maç için ek arama süresi (ms)
     function hookTrack() {
       if (!hookLow || winner || simTime < INTRO_TIME + 1.5) return;
       const m = settings.mode;
@@ -5207,6 +5208,17 @@ If you want to offset all timestamps of a track such that the first one is zero,
           const k = arc.dangerSurvived[id], lo = hookLow[id];
           if (!lo || k > lo.n) hookLow[id] = { t: simTime, n: k, left: countries.filter((c) => !c.out).length };
         }
+      } else if (m === "buckets" || m === "escape" || m === "race") {
+        // sıralama modları: her ülkenin en kötü sırası (son sıra = hook)
+        if (m === "race" ? !race || simTime < RACE_START_T + 2.5 : !arc) return;
+        if (m === "buckets" && simTime < BK_START + 4) return;
+        const st = m === "race" ? raceStandings().filter((c) => !c.dead) : m === "escape" ? escapeStandings() : countries.slice().sort((a, b) => b.count - a.count);
+        if (st.length < 3) return;
+        st.forEach((c, r) => {
+          if (c.done) return;
+          const gap = m === "buckets" ? st[0].count - c.count : 0, lo = hookLow[c.id];
+          if (!lo || r > lo.r || (r === lo.r && gap > lo.gap)) hookLow[c.id] = { t: simTime, r, n: st.length, gap, lvl: c.lvl | 0 };
+        });
       } else if (LOW_HOOK_MODES.includes(m) && !arc) {
         const live = countries.filter((c) => c.alive), cnt = live.map((c) => aliveLineCount(c));
         live.forEach((c, i) => {
@@ -5229,6 +5241,10 @@ If you want to offset all timestamps of a track such that the first one is zero,
         return { ...base, big: `${Math.max(1, Math.ceil(lo.n))} HP LEFT`, sub: lo.alive > 2 ? `${winner.name} was almost out 😱` : `vs ${Math.ceil(lo.others)} HP…` };
       }
       if (m === "plinko") return { ...base, big: "ALMOST OUT 😱", sub: `${winner.name} landed in the lowest bin` };
+      if (m === "buckets" || m === "escape" || m === "race") {
+        if (lo.r < lo.n - 1 || (m === "buckets" && lo.gap < 5)) return null;
+        return { ...base, big: "LAST PLACE 😱", sub: m === "buckets" ? `${winner.name} was ${lo.gap} balls behind…` : m === "escape" ? `${winner.name} was still in ring ${lo.lvl + 1}…` : `${winner.name} was behind everyone…` };
+      }
       if (lo.n > 3 || lo.others < Math.max(6, lo.n * 3)) return null;
       return { ...base, big: `${lo.n} LINE${lo.n > 1 ? "S" : ""} LEFT`, sub: `vs ${lo.others} enemy lines…` };
     }
@@ -5278,6 +5294,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
     // O an ekranda öne çıkarılacak noktalar (yalnız kalan top(lar), kahraman)
     function arcHookSpots(hook) {
       if (hook && LOW_HOOK_MODES.includes(settings.mode)) {
+        if (settings.mode === "buckets" || settings.mode === "race") return []; // kova: ülke top değil · yarış: kamera kayar
         const c = countries.find((k) => k.id === hook.id);
         return c ? [{ x: c.x, y: c.y, r: (c.r || BALL_RADIUS) + 8 }] : [];
       }
@@ -5354,7 +5371,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
     // 3) Ana bölümde o ana gelince: küçük hatırlatma
     function drawHookCallout() {
       const h = hookNow;
-      if (!h || winner) return;
+      if (!h || winner || h.fallback) return;
       const age = simTime - h.t;
       if (age < 0 || age > 1.9) return;
       const k = Math.min(1, age / 0.2), a = Math.min(1, (1.9 - age) / 0.4);
@@ -7017,6 +7034,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
         // Yarış: zorunlu kazanan + 32-46 sn + lider değişimi + yakın bitiş + kazanan baştan kaçmasın
         while (simTime < 90) {
           step(PHYS_DT);
+          hookTrack();
           if (winner && force && force.id && winner.id !== force.id) { dryRun = false; return Infinity; }
           if (force && force.id && race.dead.some((c) => c.id === force.id)) { dryRun = false; return Infinity; }
           if (winner && (race.order.length >= 2 || simTime - winnerTime > 4)) break;
@@ -7029,6 +7047,8 @@ If you want to offset all timestamps of a track such that the first one is zero,
           + Math.max(0, share - 0.5) * 6 + race.nudges * 15
           + (raceMap().hard ? raceHardPenalty() : 0);
         scoredEnd = winnerTime;
+        scoredHook = lowHook();
+        if (scoredHook && settings.hook !== false) result = Math.max(0, result - 1.5);
         dryRun = false;
         return result;
       }
@@ -7102,6 +7122,18 @@ If you want to offset all timestamps of a track such that the first one is zero,
         const sc = scoreMatch(seed, force, Infinity);
         tries++;
         if (sc < Infinity) { best = seed; bestScore = sc; bestEnd = scoredEnd; bestHook = scoredHook; }
+      }
+      // Tüm modlarda hook (20 Aralık 2026): gerçek comeback'li maç yoksa biraz daha ara (puanı en çok 2,5 kötü olabilir);
+      // yine yoksa video finalden 2,6 sn önceki anla "WHO WINS?" diye açılır (iddia yok, sadece final teaser'ı)
+      if (!bestHook && best !== null && settings.hook !== false) {
+        const t2 = performance.now(), lim = bestScore + 2.5;
+        while (performance.now() - t2 < HOOK_EXTRA_MS) {
+          const seed = (Math.random() * 4294967296) >>> 0;
+          const sc = scoreMatch(seed, force, lim);
+          tries++;
+          if (sc < lim && scoredHook) { best = seed; bestScore = sc; bestEnd = scoredEnd; bestHook = scoredHook; break; }
+        }
+        if (!bestHook && bestEnd > INTRO_TIME + 5) bestHook = { t: bestEnd - 2.6, big: "WHO WINS? 🤔", sub: "it all comes down to this", color: "#facc15", id: null, fallback: true };
       }
       lastGen = { seed: best, tries, score: bestScore, end: bestEnd, hook: bestHook, ms: Math.round(performance.now() - t0) };
       return best;
@@ -8003,7 +8035,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
         exportMode = true;
         soundEvents = [];
         hookNow = null;
-        const hook = settings.hook !== false && HOOK_MODES.includes(settings.mode) && lastGen && lastGen.seed === seed && lastGen.hook ? lastGen.hook : null;
+        const hook = settings.hook !== false && lastGen && lastGen.seed === seed && lastGen.hook ? lastGen.hook : null; // tüm modlar
         const HOOK_N = Math.round(HOOK_DUR * VIDEO_FPS), RW_N = Math.round(REWIND_DUR * VIDEO_FPS);
         let hookImg = null, hookSpots = [], rwBlobs = [], rwTimes = [];
         if (hook) {

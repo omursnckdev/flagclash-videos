@@ -6035,7 +6035,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
     // en çok maxCut çizgisini koparır. Kalkan korur; UNO reverse'teki rakibe dokunulmaz.
     // (cutLinesNear yalnızca ~top temas mesafesindeki çizgileri kestiği için alan saldırısı işe yaramıyordu:
     //  60 test maçında Siege Strike 32 kez tetiklenip toplam 1 çizgi kesti.)
-    function empireStrike(c, targets, R, maxCut, color) {
+    function empireStrike(c, targets, R, maxCut, color, hits) {
       let total = 0;
       for (const v of targets) {
         if (v === c || !v.alive || v.team === c.team || v.shieldT > 0 || v.reverseT > 0) continue;
@@ -6050,6 +6050,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
         if (!near.length) continue;
         for (const h of near) { h.l.alive = false; createParticles(h.px, h.py, v.color, 7); }
         total += near.length;
+        if (hits) hits.push({ v, x: near[0].px, y: near[0].py });
         v.hitFlash = 1.0;
         if (!dryRun) fx.push({ kind: "ring", x: v.x, y: v.y, t0: simTime, color, R: 34 });
         if (aliveLineCount(v) === 0) {
@@ -6061,55 +6062,104 @@ If you want to offset all timestamps of a track such that the first one is zero,
       return total;
     }
 
+    // Yetenek görselleri (21 Aralık 2026): her yeteneğin kendi efekti + topun üstünde büyük yazı.
+    // Sadece çizim; fiziği etkilemez (dryRun'da hiçbiri çalışmaz).
+    const EMPIRE_SKILL_FX = {
+      E_OT: { icon: "💣", style: "siege" }, E_RO: { icon: "🛡️", style: "dome" }, E_MO: { icon: "🐎", style: "dash" },
+      E_BR: { icon: "⚓", style: "naval" }, E_BY: { icon: "🏰", style: "dome" }, E_HR: { icon: "⚔️", style: "dome" },
+      E_SP: { icon: "💰", style: "gold" }, E_RU: { icon: "❄️", style: "ice" }, E_PE: { icon: "🔥", style: "fire" },
+      E_MA: { icon: "🛡️", style: "dome" }, E_SE: { icon: "💨", style: "dash" }, E_FR: { icon: "👑", style: "dash" }
+    };
+    function empireSkillFx(c, label, color, hits, dur) {
+      if (dryRun) return;
+      const S = EMPIRE_SKILL_FX[c.id] || { icon: "✨", style: "dome" };
+      fx.push({ kind: "flash", t0: simTime, color });
+      fx.push({ kind: "callout", who: c, t0: simTime, color, text: label, icon: S.icon });
+      fx.push({ kind: "ring", x: c.x, y: c.y, t0: simTime, color, R: c.r + 46 });
+      if (S.style === "siege" || S.style === "naval") {
+        // İsabet yoksa da atış görünsün: en yakın rakiplere (kalkana çarpan) gösterim atışı
+        if (!hits || !hits.length) hits = countries.filter((v) => v !== c && v.alive)
+          .sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y))
+          .slice(0, S.style === "siege" ? 2 : 1).map((v) => ({ v, x: v.x, y: v.y }));
+        for (const [i, h] of (hits || []).entries()) {
+          const shots = S.style === "naval" ? 3 : 1;
+          for (let k = 0; k < shots; k++) {
+            const off = (k - (shots - 1) / 2) * 12;
+            fx.push({ kind: "beam", t0: simTime + k * 0.07 + i * 0.05, x1: c.x, y1: c.y, x2: h.x + off, y2: h.y - off, color, w: S.style === "siege" ? 12 : 7 });
+          }
+          fx.push({ kind: "blast", t0: simTime + 0.08, x: h.x, y: h.y, color, R: S.style === "siege" ? 95 : 70 });
+          createParticles(h.x, h.y, color, 24); createParticles(h.x, h.y, "#ffffff", 8);
+        }
+        if (S.style === "siege") fx.push({ kind: "blast", t0: simTime, x: c.x, y: c.y, color, R: 60 });
+        playSound("boom");
+      } else if (S.style === "fire") {
+        fx.push({ kind: "firewave", t0: simTime, x: c.x, y: c.y, color, R: 150 });
+        for (const h of hits || []) { fx.push({ kind: "blast", t0: simTime + 0.18, x: h.x, y: h.y, color, R: 48 }); createParticles(h.x, h.y, "#fde047", 18); }
+        playSound("boom");
+      } else {
+        fx.push({ kind: "aura", who: c, t0: simTime, dur: dur || 2.4, color, style: S.style, hist: [] });
+        createParticles(c.x, c.y, color, 22);
+      }
+      playSound("power");
+      shakeAmount = Math.max(shakeAmount, S.style === "siege" || S.style === "fire" ? 9 : 4);
+    }
+
     // Empires moduna özel imza yetenekleri. Diğer modların fiziğine dokunmaz.
     function activateEmpireSkill(c) {
       if (settings.mode !== "empires" || !c.alive || winner) return;
       const nearest = countries
         .filter((v) => v !== c && v.alive && v.team !== c.team)
         .sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y))[0];
-      const say = (label, color) => announce(`${c.name} · ${label}`, color);
+      const say = () => {}; // yetenek adı artık topun üstünde büyük yazıyla çıkıyor (empireSkillFx), üstte tekrar yok
       switch (c.id) {
         case "E_OT": // Ottoman — Siege Strike: yakındaki rakip hatlarına alan baskısı
-          say("SIEGE STRIKE", "#ff5964");
-          empireStrike(c, countries, 150, 2, "#ff5964");
+          { say("SIEGE STRIKE", "#ff5964"); const hits = [];
+          empireStrike(c, countries, 150, 2, "#ff5964", hits);
           shakeAmount = Math.max(shakeAmount, 5);
           if (!dryRun) fx.push({ kind: "ring", x: c.x, y: c.y, t0: simTime, color: "#ff5964", R: 150 });
+          empireSkillFx(c, "SIEGE STRIKE", "#ff5964", hits); }
           break;
         case "E_RO": // Rome — Legion Shield
-          c.shieldT = Math.max(c.shieldT, 2.8); say("LEGION SHIELD", "#fbbf24"); break;
+          c.shieldT = Math.max(c.shieldT, 2.8); say("LEGION SHIELD", "#fbbf24"); empireSkillFx(c, "LEGION SHIELD", "#fbbf24", null, 2.8); break;
         case "E_MO": // Mongols — Cavalry Rush
-          c.speedT = Math.max(c.speedT, 3.2); say("CAVALRY RUSH", "#60a5fa"); break;
+          c.speedT = Math.max(c.speedT, 3.2); say("CAVALRY RUSH", "#60a5fa"); empireSkillFx(c, "CAVALRY RUSH", "#60a5fa", null, 3.2); break;
         case "E_BR": // Britain — Naval Barrage: menzildeki en yakın rakibe atış
           if (nearest && Math.hypot(nearest.x-c.x, nearest.y-c.y) < 230) {
-            empireStrike(c, [nearest], 230, 3, "#93c5fd");
+            const hits = [];
+            empireStrike(c, [nearest], 230, 3, "#93c5fd", hits);
             say("NAVAL BARRAGE", "#93c5fd");
-          } else { c.speedT = Math.max(c.speedT, 1.8); say("NAVAL MANEUVER", "#93c5fd"); }
+            empireSkillFx(c, "NAVAL BARRAGE", "#38bdf8", hits.length ? hits : [{ v: nearest, x: nearest.x, y: nearest.y }]);
+          } else {
+            c.speedT = Math.max(c.speedT, 1.8); say("NAVAL MANEUVER", "#93c5fd");
+            if (!dryRun) fx.push({ kind: "aura", who: c, t0: simTime, dur: 1.8, color: "#38bdf8", style: "dash", hist: [] });
+            empireSkillFx(c, "NAVAL MANEUVER", "#38bdf8", []);
+          }
           break;
         case "E_BY": // Byzantium — Imperial Wall
-          c.shieldT = Math.max(c.shieldT, 2.3); say("IMPERIAL WALL", "#facc15"); break;
+          c.shieldT = Math.max(c.shieldT, 2.3); say("IMPERIAL WALL", "#facc15"); empireSkillFx(c, "IMPERIAL WALL", "#facc15", null, 2.3); break;
         case "E_HR": // Holy Roman Empire — Iron Formation: shield + small reinforcement
           c.shieldT = Math.max(c.shieldT, 1.8);
-          givePower(c, "regen", false, true); say("IRON FORMATION 🛡️❤️", "#fde68a"); break;
+          givePower(c, "regen", false, true); say("IRON FORMATION 🛡️❤️", "#fde68a"); empireSkillFx(c, "IRON FORMATION", "#fde68a", null, 1.8); break;
         case "E_SP": // Spain — Golden Charge
           c.giantT = Math.max(c.giantT, 2.4); c.speedT = Math.max(c.speedT, 1.4);
-          say("GOLDEN CHARGE", "#fb7185"); break;
+          say("GOLDEN CHARGE", "#fb7185"); empireSkillFx(c, "GOLDEN CHARGE", "#fbbf24", null, 2.4); break;
         case "E_RU": // Russia — Winter Guard
           c.reverseT = Math.max(c.reverseT, 2.5); c.shieldT = Math.max(c.shieldT, 0.8);
-          say("WINTER GUARD", "#93c5fd"); break;
+          say("WINTER GUARD", "#93c5fd"); empireSkillFx(c, "WINTER GUARD", "#bae6fd", null, 2.5); break;
         case "E_PE": // Persia — Fire Wave
-          say("FIRE WAVE", "#fb923c");
-          empireStrike(c, countries, 140, 2, "#fb923c");
-          if (!dryRun) fx.push({ kind: "ring", x: c.x, y: c.y, t0: simTime, color: "#fb923c", R: 140 });
+          { say("FIRE WAVE", "#fb923c"); const hits = [];
+          empireStrike(c, countries, 140, 2, "#fb923c", hits);
+          empireSkillFx(c, "FIRE WAVE", "#fb923c", hits); }
           break;
         case "E_MA": // Macedon — Phalanx
           c.shieldT = Math.max(c.shieldT, 1.5); givePower(c, "regen", false, true);
-          say("PHALANX 🛡️❤️", "#fdba74"); break;
+          say("PHALANX 🛡️❤️", "#fdba74"); empireSkillFx(c, "PHALANX", "#fdba74", null, 1.5); break;
         case "E_SE": // Seljuks — Tactical Dash
           c.speedT = Math.max(c.speedT, 2.6); c.reverseT = Math.max(c.reverseT, 0.8);
-          say("TACTICAL DASH", "#67e8f9"); break;
+          say("TACTICAL DASH", "#67e8f9"); empireSkillFx(c, "TACTICAL DASH", "#67e8f9", null, 2.6); break;
         case "E_FR": // France — Royal Momentum
           c.speedT = Math.max(c.speedT, 2.4); givePower(c, "regen", false, true);
-          say("ROYAL MOMENTUM ⚡❤️", "#c4b5fd"); break;
+          say("ROYAL MOMENTUM ⚡❤️", "#c4b5fd"); empireSkillFx(c, "ROYAL MOMENTUM", "#c4b5fd", null, 2.4); break;
       }
       c.empireSkillCount = (c.empireSkillCount || 0) + 1;
       c.empireSkillAt = simTime + 11.5 + rng() * 3.5;
@@ -6413,6 +6463,107 @@ If you want to offset all timestamps of a track such that the first one is zero,
           ctx.fillStyle = e.color;
           ctx.fill();
           ctx.restore();
+        } else if (e.kind === "beam") { // top atışı / gemi salvosu: beyaz çekirdekli kalın ışın
+          if (age < 0) continue;
+          const k = age / 0.65;
+          if (k >= 1) { fx.splice(i, 1); continue; }
+          const grow = Math.min(1, age / 0.1);
+          const x2 = e.x1 + (e.x2 - e.x1) * grow, y2 = e.y1 + (e.y2 - e.y1) * grow;
+          ctx.save();
+          ctx.lineCap = "round";
+          ctx.globalAlpha = 1 - k;
+          ctx.strokeStyle = e.color; ctx.shadowColor = e.color; ctx.shadowBlur = 26;
+          ctx.lineWidth = e.w * (1 - 0.6 * k);
+          ctx.beginPath(); ctx.moveTo(e.x1, e.y1); ctx.lineTo(x2, y2); ctx.stroke();
+          ctx.strokeStyle = "#ffffff"; ctx.shadowBlur = 0; ctx.lineWidth = e.w * 0.35 * (1 - k);
+          ctx.stroke();
+          ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(x2, y2, e.w * 0.7 * (1 - k), 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        } else if (e.kind === "blast") { // patlama: dolu parlama + ışın dikenleri
+          if (age < 0) continue;
+          const k = age / 0.8;
+          if (k >= 1) { fx.splice(i, 1); continue; }
+          const r = e.R * (0.25 + 0.75 * Math.sqrt(k));
+          ctx.save();
+          const g = ctx.createRadialGradient(e.x, e.y, 0, e.x, e.y, r);
+          g.addColorStop(0, `rgba(255,255,255,${0.95 * (1 - k)})`);
+          g.addColorStop(0.35, e.color);
+          g.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.globalAlpha = 1 - k * k;
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(e.x, e.y, r, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = e.color; ctx.lineWidth = 3; ctx.shadowColor = e.color; ctx.shadowBlur = 14;
+          for (let j = 0; j < 10; j++) {
+            const a = j * Math.PI / 5 + e.x * 0.01;
+            ctx.beginPath();
+            ctx.moveTo(e.x + Math.cos(a) * r * 0.5, e.y + Math.sin(a) * r * 0.5);
+            ctx.lineTo(e.x + Math.cos(a) * r * 1.25, e.y + Math.sin(a) * r * 1.25);
+            ctx.stroke();
+          }
+          ctx.restore();
+        } else if (e.kind === "firewave") { // Fire Wave: dalgalı alev bandı dışa yayılır
+          const k = age / 0.75;
+          if (k >= 1) { fx.splice(i, 1); continue; }
+          const r = e.R * (0.12 + 0.88 * Math.sqrt(k)), band = 26 * (1 - k) + 8;
+          ctx.save();
+          ctx.globalAlpha = 1 - k;
+          for (const [col, wv, lw] of [["#7c2d12", 0, band * 1.6], [e.color, 1, band], ["#fde047", 2, band * 0.45]]) {
+            ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.shadowColor = e.color; ctx.shadowBlur = 24;
+            ctx.beginPath();
+            for (let j = 0; j <= 72; j++) {
+              const a = (j / 72) * Math.PI * 2;
+              const rr = r + Math.sin(a * 9 + simTime * 22 + wv) * 7 * (1 - k);
+              const px = e.x + Math.cos(a) * rr, py = e.y + Math.sin(a) * rr;
+              j ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+            }
+            ctx.closePath(); ctx.stroke();
+          }
+          ctx.restore();
+          if (Math.random() < 0.8) { const a = Math.random() * Math.PI * 2; createParticles(e.x + Math.cos(a) * r, e.y + Math.sin(a) * r, Math.random() < 0.5 ? "#fde047" : e.color, 2); }
+        } else if (e.kind === "aura") { // kalkan kubbesi / buz / hız izi / altın
+          const c = e.who;
+          if (age > e.dur || !c.alive) { fx.splice(i, 1); continue; }
+          const fade = Math.min(1, (e.dur - age) / 0.3), pop = Math.min(1, age / 0.15);
+          ctx.save();
+          ctx.globalAlpha = fade;
+          if (e.style === "dome" || e.style === "ice") { // dönen çift altıgen kalkan
+            const R = (c.r + 20) * (0.6 + 0.4 * pop);
+            ctx.strokeStyle = e.color; ctx.shadowColor = e.color; ctx.shadowBlur = 22;
+            for (const [rr, rot, lw] of [[R, simTime * 1.6, 4], [R + 9, -simTime * 1.1, 2]]) {
+              ctx.lineWidth = lw; ctx.beginPath();
+              for (let j = 0; j <= 6; j++) { const a = rot + j * Math.PI / 3; const px = c.x + Math.cos(a) * rr, py = c.y + Math.sin(a) * rr; j ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+              ctx.stroke();
+            }
+            ctx.globalAlpha = 0.18 * fade; ctx.fillStyle = e.color; ctx.fill();
+            if (e.style === "ice" && Math.random() < 0.5) createParticles(c.x + (Math.random() - 0.5) * R * 2, c.y + (Math.random() - 0.5) * R * 2, "#e0f2fe", 1);
+          } else if (e.style === "dash") { // hız çizgileri + art görüntüler
+            e.hist.unshift({ x: c.x, y: c.y }); if (e.hist.length > 9) e.hist.pop();
+            for (let j = e.hist.length - 1; j >= 1; j -= 2) {
+              const h = e.hist[j];
+              ctx.globalAlpha = fade * 0.35 * (1 - j / 10);
+              ctx.fillStyle = e.color; ctx.beginPath(); ctx.arc(h.x, h.y, c.r * (1 - j * 0.05), 0, Math.PI * 2); ctx.fill();
+            }
+            const sp = Math.hypot(c.vx || 0, c.vy || 0) || 1, ux = (c.vx || 0) / sp, uy = (c.vy || 0) / sp;
+            ctx.globalAlpha = fade; ctx.strokeStyle = e.color; ctx.lineCap = "round"; ctx.shadowColor = e.color; ctx.shadowBlur = 14;
+            for (let j = -2; j <= 2; j++) {
+              const ox = -uy * j * c.r * 0.45, oy = ux * j * c.r * 0.45, L = 45 + 25 * Math.abs(Math.sin(simTime * 17 + j));
+              ctx.lineWidth = 3 - Math.abs(j) * 0.6;
+              ctx.beginPath(); ctx.moveTo(c.x - ux * c.r + ox, c.y - uy * c.r + oy); ctx.lineTo(c.x - ux * (c.r + L) + ox, c.y - uy * (c.r + L) + oy); ctx.stroke();
+            }
+          } else if (e.style === "gold") { // altın parıltı + yörüngede kıvılcımlar
+            const g = ctx.createRadialGradient(c.x, c.y, c.r * 0.5, c.x, c.y, c.r * 2.2);
+            g.addColorStop(0, "rgba(251,191,36,0.55)"); g.addColorStop(1, "rgba(251,191,36,0)");
+            ctx.fillStyle = g; ctx.beginPath(); ctx.arc(c.x, c.y, c.r * 2.2, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = "#fde68a"; ctx.shadowColor = "#fbbf24"; ctx.shadowBlur = 12;
+            for (let j = 0; j < 6; j++) { const a = simTime * 5 + j * Math.PI / 3; ctx.beginPath(); ctx.arc(c.x + Math.cos(a) * (c.r + 16), c.y + Math.sin(a) * (c.r + 16), 3.2, 0, Math.PI * 2); ctx.fill(); }
+          }
+          ctx.restore();
+        } else if (e.kind === "flash") { // ekran renk flaşı
+          const k = age / 0.22;
+          if (k >= 1) { fx.splice(i, 1); continue; }
+          ctx.save(); ctx.globalAlpha = 0.22 * (1 - k); ctx.fillStyle = e.color; ctx.fillRect(-W, -H, W * 3, H * 3); ctx.restore();
+        } else if (e.kind === "callout") {
+          continue; // topların ÜSTÜNE ayrı geçişte çizilir
         } else if (e.kind === "pulse") {
           const k = age / 0.5;
           if (k >= 1 || k < 0 || !e.who.alive) { fx.splice(i, 1); continue; }
@@ -6551,6 +6702,29 @@ If you want to offset all timestamps of a track such that the first one is zero,
         }
       }
 
+
+      // Empires yetenek yazısı: topun üstünde büyük, zıplayarak çıkan ikon + ad (topların üstüne)
+      for (let i = fx.length - 1; i >= 0; i--) {
+        const e = fx[i];
+        if (e.kind !== "callout") continue;
+        const age = simTime - e.t0, D = 1.5;
+        if (age >= D) { fx.splice(i, 1); continue; }
+        const c = e.who;
+        const sc = age < 0.12 ? 0.4 + (age / 0.12) * 0.95 : age < 0.24 ? 1.35 - ((age - 0.12) / 0.12) * 0.35 : 1;
+        const txt = `${e.icon} ${e.text}!`;
+        ctx.save();
+        ctx.font = `900 30px ${UI_FONT}`;
+        const half = Math.min(W / 2 - 12, ctx.measureText(txt).width / 2 * 1.06 + 8); // ekrandan taşmasın
+        const x = Math.max(half, Math.min(W - half, c.x)), y = Math.max(70, c.y - c.r - 34 - age * 22);
+        ctx.globalAlpha = Math.min(1, (D - age) / 0.35);
+        ctx.translate(x, y); ctx.scale(sc, sc);
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.lineJoin = "round"; ctx.lineWidth = 7; ctx.strokeStyle = "rgba(0,0,0,0.85)"; ctx.strokeText(txt, 0, 0);
+        ctx.shadowColor = e.color; ctx.shadowBlur = 18; ctx.fillStyle = e.color; ctx.fillText(txt, 0, 0);
+        ctx.shadowBlur = 0; ctx.globalAlpha *= 0.9; ctx.fillStyle = "#ffffff"; ctx.font = `800 15px ${UI_FONT}`;
+        ctx.strokeText(c.name, 0, -26); ctx.fillText(c.name, 0, -26);
+        ctx.restore();
+      }
 
       // Veri modu: başta her topun altında değeri
       if (settings.mode === "data" && !winner && simTime < 4.2) drawDataLabels();

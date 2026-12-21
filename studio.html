@@ -5600,7 +5600,8 @@ If you want to offset all timestamps of a track such that the first one is zero,
           hitFlash: 0,
           r: BALL_RADIUS,
           giantT: 0, speedT: 0, shieldT: 0, splitT: 0, minis: null, reverseT: 0, revCd: null,
-          minLines: startLines, portalT: 0
+          minLines: startLines, portalT: 0,
+          empireSkillAt: simTime + 4 + rng() * 5, empireSkillCount: 0
         };
       });
 
@@ -6030,6 +6031,60 @@ If you want to offset all timestamps of a track such that the first one is zero,
     }
 
     // Tek fizik adımı (sabit dt)
+    // Empires moduna özel imza yetenekleri. Diğer modların fiziğine dokunmaz.
+    function activateEmpireSkill(c) {
+      if (settings.mode !== "empires" || !c.alive || winner) return;
+      const nearest = countries
+        .filter((v) => v !== c && v.alive && v.team !== c.team)
+        .sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y))[0];
+      const say = (label, color) => announce(`${c.name} · ${label}`, color);
+      switch (c.id) {
+        case "E_OT": // Ottoman — Siege Strike: yakındaki rakip hatlarına alan baskısı
+          say("SIEGE STRIKE", "#ff5964");
+          for (const v of countries) if (v !== c && v.alive && Math.hypot(v.x-c.x, v.y-c.y) < 116) cutLinesNear(c, v, 43);
+          shakeAmount = Math.max(shakeAmount, 5);
+          if (!dryRun) fx.push({ kind: "ring", x: c.x, y: c.y, t0: simTime, color: "#ff5964", R: 116 });
+          break;
+        case "E_RO": // Rome — Legion Shield
+          c.shieldT = Math.max(c.shieldT, 2.8); say("LEGION SHIELD", "#fbbf24"); break;
+        case "E_MO": // Mongols — Cavalry Rush
+          c.speedT = Math.max(c.speedT, 3.2); say("CAVALRY RUSH", "#60a5fa"); break;
+        case "E_BR": // Britain — Naval Barrage: menzildeki en yakın rakibe atış
+          if (nearest && Math.hypot(nearest.x-c.x, nearest.y-c.y) < 230) {
+            cutLinesNear(c, nearest, 48, c);
+            say("NAVAL BARRAGE", "#93c5fd");
+          } else { c.speedT = Math.max(c.speedT, 1.8); say("NAVAL MANEUVER", "#93c5fd"); }
+          break;
+        case "E_BY": // Byzantium — Imperial Wall
+          c.shieldT = Math.max(c.shieldT, 2.3); say("IMPERIAL WALL", "#facc15"); break;
+        case "E_HR": // Holy Roman Empire — Iron Formation: shield + small reinforcement
+          c.shieldT = Math.max(c.shieldT, 1.8);
+          givePower(c, "regen", false); say("IRON FORMATION", "#fde68a"); break;
+        case "E_SP": // Spain — Golden Charge
+          c.giantT = Math.max(c.giantT, 2.4); c.speedT = Math.max(c.speedT, 1.4);
+          say("GOLDEN CHARGE", "#fb7185"); break;
+        case "E_RU": // Russia — Winter Guard
+          c.reverseT = Math.max(c.reverseT, 2.5); c.shieldT = Math.max(c.shieldT, 0.8);
+          say("WINTER GUARD", "#93c5fd"); break;
+        case "E_PE": // Persia — Fire Wave
+          say("FIRE WAVE", "#fb923c");
+          for (const v of countries) if (v !== c && v.alive && Math.hypot(v.x-c.x, v.y-c.y) < 92) cutLinesNear(c, v, 34);
+          if (!dryRun) fx.push({ kind: "ring", x: c.x, y: c.y, t0: simTime, color: "#fb923c", R: 92 });
+          break;
+        case "E_MA": // Macedon — Phalanx
+          c.shieldT = Math.max(c.shieldT, 1.5); givePower(c, "regen", false);
+          say("PHALANX", "#fdba74"); break;
+        case "E_SE": // Seljuks — Tactical Dash
+          c.speedT = Math.max(c.speedT, 2.6); c.reverseT = Math.max(c.reverseT, 0.8);
+          say("TACTICAL DASH", "#67e8f9"); break;
+        case "E_FR": // France — Royal Momentum
+          c.speedT = Math.max(c.speedT, 2.4); givePower(c, "regen", false);
+          say("ROYAL MOMENTUM", "#c4b5fd"); break;
+      }
+      c.empireSkillCount = (c.empireSkillCount || 0) + 1;
+      c.empireSkillAt = simTime + 11.5 + rng() * 3.5;
+    }
+
     function step(dt) {
       simTime += dt;
       if (isRace() && race) { raceStep(dt); return; }
@@ -6053,6 +6108,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
         if (c.speedT > 0) c.speedT -= dt;
         if (c.shieldT > 0) c.shieldT -= dt;
         if (c.reverseT > 0) c.reverseT -= dt;
+        if (settings.mode === "empires" && c.empireSkillAt <= t) activateEmpireSkill(c);
         if (c.splitT > 0) { c.splitT -= dt; if (c.splitT <= 0) mergeSplit(c); }
         // Dev gücü: boyut yumuşakça büyür / küçülür
         const rT = c.giantT > 0 ? BALL_RADIUS * GIANT_SCALE : BALL_RADIUS;

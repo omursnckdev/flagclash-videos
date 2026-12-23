@@ -42,7 +42,7 @@ RPS_THEMES = {"rps": 70, "elements": 30}
 # Kural: kazanan şampiyon kalır (👑). Normal bir dövüşü kaybeden, bir sonraki dövüşe +1 BUFF ile rövanşa gelir.
 # Rövanştan sonra her zaman yeni bir rakip gelir (önce series.json "queue" sırası, yoksa izleyici ülkeleri / rastgele).
 # Durum, depodaki "series" dalında series.json olarak tutulur (run_short.sh okur/yazar).
-SERIES_HOURS = (20, 21, 22)
+SERIES_HOURS = ()  # 23 Aralık 2026: Voronoi Conquest serisi kapatıldı (istatistikler kötü). Geri açmak için (20, 21, 22).
 CQ_ABILS = ["ricochet", "splitter", "spread", "bomber", "comet", "wave"]
 # Serinin 6 ana ülkesi ve imza yetenekleri (Studio'daki CQ_ROSTER ile aynı). Rakiplerin çoğu bu kadrodan gelir.
 SERIES_ROSTER = {"TR": "ricochet", "ID": "splitter", "BR": "spread", "VN": "bomber", "MX": "comet", "DE": "wave"}

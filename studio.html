@@ -5317,9 +5317,9 @@ If you want to offset all timestamps of a track such that the first one is zero,
       if (arc.mode === "horde") return [{ x: arc.hero.x, y: arc.hero.y, r: arc.hero.r + 8 }];
       return [];
     }
-    function hookText(text, y, size, color, glow) {
+    function hookText(text, y, size, color, glow, max) {
       ctx.font = `900 ${size}px ${UI_FONT}`;
-      const sc = Math.min(1, (W - 40) / ctx.measureText(text).width);
+      const sc = Math.min(1, (max || W - 40) / ctx.measureText(text).width);
       ctx.save();
       ctx.translate(CENTER_X, y); ctx.scale(sc, sc);
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
@@ -5338,7 +5338,69 @@ If you want to offset all timestamps of a track such that the first one is zero,
       if (n % 100 === 0) return "'ü";
       return "'" + (n % 10 ? ones[n % 10] : tens[Math.floor(n / 10) % 10]);
     }
+    // 23 Aralık 2026: maçın GERÇEK en zor anından merak cümlesi (kazananın adı söylenmez, sadece ne olacağı). Yoksa genel soru.
+    let hookTease = null; // exportVideo doldurur
+    function teaseFrom(h) { // SORU sorar, sonucu söylemez
+      if (!h || h.fallback) return null;
+      const m = settings.mode, num = (String(h.big).match(/[\d.,]+/) || [""])[0], c = "#ff7a18", q = "COMEBACK or OUT? 🔥";
+      if (m === "weapons") return { en: [`One drops to ${num} HP…`, q], tr: `Biri ${num} cana düşüyor. Geri döner mi? 🔥`, c, at: `${num} HP LEFT 😱`, t: h.t };
+      if (m === "swarm" || m === "rps") return { en: [`${h.big}…`, "COMEBACK possible? 🔥"], tr: "Buradan geri dönülür mü? 🔥", c, at: `${h.big} 😱`, t: h.t };
+      if (m === "plinko") return { en: ["One is almost OUT…", q], tr: "Elenmenin eşiğinde. Geri döner mi? 🔥", c, at: "ALMOST OUT 😱", t: h.t };
+      if (m === "race" || m === "escape" || m === "buckets") return { en: ["One falls DEAD LAST…", "COMEBACK possible? 🔥"], tr: "En sondan geri dönülür mü? 🔥", c, at: "DEAD LAST 😱", t: h.t };
+      if (["classic", "teams", "empires", "data"].includes(m)) return { en: [`One drops to ${num} line${num === "1" ? "" : "s"}…`, q], tr: `Biri ${num} çizgiye düşüyor. Geri döner mi? 🔥`, c, at: `${num} LINE${num === "1" ? "" : "S"} LEFT 😱`, t: h.t };
+      return null; // horde / onevsn / merge zaten soru soruyor
+    }
+    // Alevler zamanın saf fonksiyonu (rastgelelik yok): döngü birleşiminde kesintisiz akar.
+    function flameTongue(x, y, nx, ny, w, h, bend) {
+      const tx = -ny, ty = nx;
+      ctx.beginPath();
+      ctx.moveTo(x - tx * w, y - ty * w);
+      ctx.quadraticCurveTo(x - tx * w * 0.9 + nx * h * 0.45, y - ty * w * 0.9 + ny * h * 0.45, x + nx * h + tx * bend, y + ny * h + ty * bend);
+      ctx.quadraticCurveTo(x + tx * w * 0.9 + nx * h * 0.35, y + ty * w * 0.9 + ny * h * 0.35, x + tx * w, y + ty * w);
+      ctx.closePath(); ctx.fill();
+    }
+    function drawFlameFrame(x, y, w, h, t, amp) { // çerçevenin 4 kenarından çıkan alevler + yükselen kıvılcımlar
+      const pts = [], gap = 13;
+      for (let i = 0; i <= w / gap; i++) { pts.push([x + i * gap, y + 4, 0, -1, 1]); pts.push([x + i * gap, y + h - 4, 0, 1, 0.42]); }
+      for (let i = 1; i < h / gap; i++) { pts.push([x + 4, y + i * gap, -0.75, -0.66, 0.55]); pts.push([x + w - 4, y + i * gap, 0.75, -0.66, 0.55]); }
+      ctx.save();
+      ctx.shadowColor = "#ff4d00"; ctx.shadowBlur = 16;
+      [["#d92b04", 1, 10], ["#ff7a18", 0.72, 7.5], ["#ffd23f", 0.42, 5]].forEach(([col, k, wd], L) => {
+        ctx.fillStyle = col; if (L) ctx.shadowBlur = 0;
+        pts.forEach(([px, py, nx, ny, m], i) => {
+          const f = 0.62 + 0.26 * Math.sin(t * 11 + i * 2.4) + 0.2 * Math.sin(t * 17.3 + i * 5.1 + L);
+          flameTongue(px, py, nx, ny, wd, Math.max(5, amp * m * k * f), 6 * Math.sin(t * 8 + i * 1.7));
+        });
+      });
+      for (let i = 0; i < 22; i++) {
+        const u = (((t * (0.7 + (i % 5) * 0.12) + i * 0.137) % 1) + 1) % 1;
+        ctx.globalAlpha = (1 - u) * 0.9; ctx.fillStyle = i % 2 ? "#ffd23f" : "#ff7a18";
+        ctx.beginPath(); ctx.arc(x + ((i * 97) % w) + 8 * Math.sin(u * 7 + i), y - u * 62, 2.6 * (1 - u) + 0.6, 0, 7); ctx.fill();
+      }
+      ctx.restore();
+    }
+    // Maçın içinde: o an gelince "25 HP LEFT 😱 → COMEBACK? 🔥"; kazanınca "COMEBACK! 🔥"
+    function drawComebackBeats() {
+      const L = hookTease;
+      if (!L) return;
+      const dt = simTime - L.t, big = winner ? null : dt >= 0 && dt < 1.3 ? L.at : dt >= 1.3 && dt < 3 ? "COMEBACK? 🔥" : null;
+      const wt = winner ? simTime - winnerTime : -1;
+      const txt = winner && wt < 1 ? "🔥 COMEBACK! 🔥" : big;
+      if (!txt) return;
+      const age = winner ? wt : dt >= 1.3 ? dt - 1.3 : dt, k = Math.min(1, age / 0.16);
+      const fade = winner ? Math.min(1, (1 - wt) / 0.2) : 1;
+      ctx.save();
+      ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+      ctx.globalAlpha = k * fade;
+      const Y = 772; // arenanın altı: topları kapatmaz
+      ctx.translate(CENTER_X, Y); ctx.scale(1.35 - 0.35 * k, 1.35 - 0.35 * k); ctx.translate(-CENTER_X, -Y);
+      drawFlameFrame(70, Y - 34, W - 140, 68, simTime, 30);
+      roundRectPath(ctx, 70, Y - 34, W - 140, 68, 16); ctx.fillStyle = "rgba(10,3,0,0.95)"; ctx.fill();
+      hookText(txt, Y + 1, 38, "#ffffff", "#ff4d00");
+      ctx.restore();
+    }
     function hookLine() {
+      if (exportMode && hookTease) return hookTease;
       const m = settings.mode, n = countries.length;
       if (m === "weapons" || m === "conquest") return { en: "Every hit, it gets STRONGER ⚔️", tr: "Her vuruşta GÜÇLENİYOR ⚔️", c: "#f97316" };
       if (m === "horde") { const k = hordeSize(); return { en: `Can 1 country beat ${fmtN(k)}? 🤯`, tr: `1 ülke ${trNum(k)}${trAcc(k)} yenebilir mi? 🤯`, c: "#facc15" }; }
@@ -5351,28 +5413,29 @@ If you want to offset all timestamps of a track such that the first one is zero,
     }
     // Videoda ilk HOOK_BANNER_T saniye: ekranın ortasında BÜYÜK hook (patlama/zoom'un ÜSTÜNE çizilir, kesilmez).
     // 20 Aralık 2026 düzeltmesi: üstteki küçük satır fark edilmiyordu, ilk karede kesiliyordu.
-    const HOOK_BANNER_T = 2.8, HOOK_BANNER_Y = 330;
+    const HOOK_BANNER_T = 2.2, HOOK_BANNER_Y = 156; // 23 Aralık 2026: arenanın ÜSTÜNDE (topları kapatmaz), mod başlığının yerine
     function drawHookBanner(age) {
       const L = hookLine();
       if (!L) return;
       const a = age === undefined ? 1 : Math.min(1, (HOOK_BANNER_T - age) / 0.3);
       if (a <= 0) return;
-      const pop = age === undefined ? 1 : age < 0.2 ? 1.04 - 0.04 * (age / 0.2) : 1 + 0.025 * Math.sin((age - 0.2) * 8); // ilk kare zaten büyük
-      const Y = HOOK_BANNER_Y, bh = 168;
+      const pop = age === undefined ? 1 : 1 + 0.025 * Math.sin(age * 8); // ilk kare zaten büyük
+      const Y = HOOK_BANNER_Y, bh = 150, t = age === undefined ? simTime : age;
       ctx.save();
       ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
       ctx.globalAlpha = a;
       ctx.translate(CENTER_X, Y); ctx.scale(pop, pop); ctx.translate(-CENTER_X, -Y);
-      roundRectPath(ctx, 12, Y - bh / 2, W - 24, bh, 22);
-      ctx.fillStyle = "rgba(4,4,8,0.9)"; ctx.fill();
-      ctx.strokeStyle = L.c; ctx.lineWidth = 4; ctx.shadowColor = L.c; ctx.shadowBlur = 24; ctx.stroke();
+      drawFlameFrame(24, Y - bh / 2, W - 48, bh, t, 46);
+      roundRectPath(ctx, 24, Y - bh / 2, W - 48, bh, 22);
+      ctx.fillStyle = "rgba(8,3,2,0.96)"; ctx.fill();
+      ctx.strokeStyle = "#ffb020"; ctx.lineWidth = 3; ctx.shadowColor = "#ff4d00"; ctx.shadowBlur = 24; ctx.stroke();
       ctx.shadowBlur = 0;
       // İngilizce iki satıra bölünür (". " sonrası), Türkçe altta tek satır
-      const parts = L.en.match(/^(.*?[.,])\s+(.*)$/) || [null, L.en, ""];
-      const sizeEN = 44;
-      if (parts[2]) { hookText(parts[1], Y - 50, sizeEN, "#ffffff", L.c); hookText(parts[2], Y + 2, sizeEN, "#ffffff", L.c); }
-      else hookText(L.en, Y - 26, sizeEN, "#ffffff", L.c);
-      hookText(L.tr, Y + 52, 30, L.c);
+      const parts = Array.isArray(L.en) ? [null, ...L.en] : L.en.match(/^(.*?[.,])\s+(.*)$/) || [null, L.en, ""];
+      const sizeEN = 40;
+      if (parts[2]) { hookText(parts[1], Y - 44, sizeEN, "#ffffff", "#ff4d00", 446); hookText(parts[2], Y + 2, sizeEN, "#ffffff", "#ff4d00", 446); }
+      else hookText(L.en, Y - 26, sizeEN, "#ffffff", "#ff4d00", 446);
+      hookText(L.tr, Y + 48, 25, "#ffc56b", null, 446);
       ctx.restore();
     }
     // 1) Hook karesi: o anın dondurulmuş görüntüsü + büyük yazı + yalnız kalanın etrafında halka
@@ -6980,10 +7043,10 @@ If you want to offset all timestamps of a track such that the first one is zero,
       return { rows, font };
     }
     // Başlık yazısının bittiği an (videoda aksiyonun üstünde biraz daha kalır; üst bantta başka yazı o ana kadar çıkmaz)
-    function introEnd() { return exportMode && settings.mode !== "conquest" ? INTRO_TIME + INTRO_HOLD : INTRO_TIME; }
+    function introEnd() { return exportMode && settings.mode !== "conquest" ? INTRO_TIME + 2.5 : INTRO_TIME; }
     function drawIntro() {
       const until = introEnd();
-      if (winner || simTime > until) return;
+      if (winner || simTime > until || (exportMode && settings.mode !== "conquest")) return; // videoda başlık yerine hook bandı
       const alpha = Math.min(1, (until - simTime) / 0.4);
       const { rows, font } = introRows();
       for (const r of rows) if (r.size < 21) r.size = 21; // küçük alt yazılar telefonda okunmuyordu
@@ -7111,8 +7174,9 @@ If you want to offset all timestamps of a track such that the first one is zero,
 
     function drawOutro() {
       if (!winner) return;
-      const age = simTime - winnerTime - OUTRO_DELAY;
+      const age = simTime - winnerTime - OUTRO_DELAY + (exportMode ? COMMENT_DELAY : 0);
       if (age < 0) return;
+      if (!exportMode) { // LIKE & SUBSCRIBE videoda yok: "bitti" işareti verip döngüyü kesiyordu
       const k = Math.min(1, age / 0.3);
       const back = 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2); // "pop" efekti
       const pulse = 1 + 0.03 * Math.sin(age * 5);
@@ -7139,6 +7203,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       ctx.fillText(label, 0, 2);
       ctx.restore();
 
+      }
       // İkinci kart: yorum çağrısı (biraz sonra belirir)
       const age2 = age - COMMENT_DELAY;
       if (age2 < 0) return;
@@ -7916,7 +7981,8 @@ If you want to offset all timestamps of a track such that the first one is zero,
     // KAOS PATLAMASI açılışı (20 Aralık 2026 20:30, Ömür'ün seçimi): donmuş kareli flashback hook ilk saniyede kaydırmayı
     // %40'tan %75'e çıkardı. Yerine video ilk kareden patlamayla açılır: beyaz flaş, şok dalgası halkaları, kıvılcımlar,
     // sert sarsıntı, içeriden dışarı zoom ve "boom" sesi. Sadece görsel/ses; maç (simülasyon) değişmez. Kapak = temiz ilk kare.
-    const CHAOS_OPEN = true;
+    const CHAOS_OPEN = false;           // 23 Aralık 2026: kapatıldı (döngüyü bozuyordu)
+    const FROZEN_OPEN = false;          // donmuş kareli flashback açılışı (kapalı)
     const CHAOS_DUR = 0.8;              // sn (video)
     function drawChaosOpen(u, buf) {    // u: 0→1
       const cw = canvas.width, chh = canvas.height;
@@ -7950,7 +8016,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       }
       ctx.restore();
     }
-    const RECORD_TAIL = 1.8;            // kazanandan sonra kaç sn daha (eskiden 4,5: izleyici sonu beklemeden çıkıyordu)
+    const RECORD_TAIL = 1.5;            // kazanandan sonra kaç sn daha (eskiden 4,5: izleyici sonu beklemeden çıkıyordu)
     const FAST_PLAY = 1.5;              // video oynatma hızı (simülasyon aynı): 30 sn'lik maç ≈ 20 sn video
     const INTRO_SKIP = INTRO_TIME - 0.5; // videoda bu simülasyon anından başla: toplar ilk kareden hareket etsin
     const INTRO_HOLD = 1.2;             // videoda başlık yazısı aksiyonun üstünde bu kadar daha kalır (1x hızda), sonra hız 1 sn'de FAST_PLAY'e çıkar
@@ -8285,18 +8351,22 @@ If you want to offset all timestamps of a track such that the first one is zero,
       return { bpm, rootHz, cow };
     }
     function renderMusic(ac, out, opt) {
-      const { bpm, rootHz, cow } = musicParams(opt.seed), s16 = 60 / bpm / 4;
+      const { bpm, rootHz, cow } = musicParams(opt.seed);
+      // döngü: video tam sayıda ölçü sürsün diye tempo birkaç % ayarlanır → müzik başa bağlanırken ritim kaymaz
+      const bars = Math.max(1, Math.round(opt.end / (240 / bpm))), s16 = opt.loop ? opt.end / (bars * 16) : 60 / bpm / 4;
       const cowBase = rootHz * 16; // ~4 oktav yukarı
       const T1 = opt.end, drop = opt.drop;
       // bus: filtre (drop) → saturasyon → seviye → çıkış
       const lp = ac.createBiquadFilter(); lp.type = "lowpass"; lp.Q.value = 0.9;
-      lp.frequency.setValueAtTime(420, 0);
-      lp.frequency.setValueAtTime(420, Math.max(0, drop - 0.6));
-      lp.frequency.exponentialRampToValueAtTime(900, Math.max(0.01, drop - 0.02));
+      if (drop > 0) {
+        lp.frequency.setValueAtTime(420, 0);
+        lp.frequency.setValueAtTime(420, Math.max(0, drop - 0.6));
+        lp.frequency.exponentialRampToValueAtTime(900, Math.max(0.01, drop - 0.02));
+      }
       lp.frequency.setValueAtTime(19000, drop);
       const sat = ac.createWaveShaper(); sat.curve = satCurve(2.2);
       const bus = ac.createGain();
-      bus.gain.setValueAtTime(MUSIC_LEVEL * 0.8, 0);
+      bus.gain.setValueAtTime(MUSIC_LEVEL * (drop > 0 ? 0.8 : 1), 0);
       bus.gain.setValueAtTime(MUSIC_LEVEL, drop);
       if (opt.win && opt.win < T1 - 1) { // kazanan: yarım saniyelik nefes + geri dönüş
         bus.gain.setValueAtTime(MUSIC_LEVEL, opt.win - 0.02);
@@ -8304,8 +8374,10 @@ If you want to offset all timestamps of a track such that the first one is zero,
         bus.gain.setValueAtTime(MUSIC_LEVEL * 0.25, opt.win + 0.45);
         bus.gain.linearRampToValueAtTime(MUSIC_LEVEL, opt.win + 0.6);
       }
-      bus.gain.setValueAtTime(MUSIC_LEVEL, Math.max(0, T1 - 0.7));
-      bus.gain.linearRampToValueAtTime(0.0001, T1);
+      if (!opt.loop) { // döngülü videoda müzik kısılmaz
+        bus.gain.setValueAtTime(MUSIC_LEVEL, Math.max(0, T1 - 0.7));
+        bus.gain.linearRampToValueAtTime(0.0001, T1);
+      }
       lp.connect(sat); sat.connect(bus); bus.connect(out);
       const nb = noiseBuffer(ac);
       const env = (g, t, peak, dec, att) => { g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + (att || 0.003)); g.gain.exponentialRampToValueAtTime(0.0005, t + dec); };
@@ -8344,7 +8416,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
         for (const m of [1, 1.48]) { const o = ac.createOscillator(); o.type = "square"; o.frequency.value = f1 * m; o.connect(bp); o.start(t); o.stop(t + 0.22); }
         bp.connect(g); g.connect(lp);
       };
-      for (let step = 0, t = 0; t < T1 - 0.05; step++, t += s16) {
+      for (let step = 0, t = 0; t < T1 - 0.02; step++, t += s16) {
         const st = step % 16, bar = Math.floor(step / 16), full = t >= drop;
         if (PHONK_KICK.includes(st)) kick(t, full ? 1 : 0.8);
         if (full && (st === 4 || st === 12)) clap(t);
@@ -8418,7 +8490,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
         exportMode = true;
         soundEvents = [];
         hookNow = null;
-        const hook = !CHAOS_OPEN && settings.hook !== false && lastGen && lastGen.seed === seed && lastGen.hook ? lastGen.hook : null; // kaos açılışı varken donmuş hook yok
+        const hook = FROZEN_OPEN && settings.hook !== false && lastGen && lastGen.seed === seed && lastGen.hook ? lastGen.hook : null; // kaos açılışı varken donmuş hook yok
         const HOOK_N = Math.round(HOOK_DUR * VIDEO_FPS), RW_N = Math.round(REWIND_DUR * VIDEO_FPS);
         let hookImg = null, hookSpots = [], rwBlobs = [], rwTimes = [];
         if (hook) {
@@ -8439,6 +8511,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
           hookSpots = arcHookSpots(hook);
           soundEvents = [];
         }
+        hookTease = settings.hook !== false && lastGen && lastGen.seed === seed ? teaseFrom(lastGen.hook) : null;
         const introS = hook ? (HOOK_N + RW_N) / VIDEO_FPS : 0;
 
         // --- maçı kare kare oynat ve kodla
@@ -8504,6 +8577,19 @@ If you want to offset all timestamps of a track such that the first one is zero,
           await nextTick();
         }
         const f0 = frame;
+        // DİKİŞSİZ DÖNGÜ: maçın ilk LOOP_FADE saniyesi önceden çizilir ve videonun SONUNA hareketli geçiş olarak konur;
+        // video bu parçanın bittiği yerden başlar → son kareden ilk kareye toplar kesintisiz akar.
+        const PRE_N = hook ? 0 : Math.round(LOOP_FADE * VIDEO_FPS), pre = [], preSim = [];
+        const advance = () => { stepAcc += playRate(simTime) / (PHYS_DT * VIDEO_FPS); while (stepAcc >= 1) { step(PHYS_DT); stepAcc -= 1; } };
+        for (let k = 0; k < PRE_N; k++) {
+          if (k) advance();
+          draw(); drawHookBanner((k - PRE_N) / VIDEO_FPS);
+          preSim.push(simTime);
+          pre.push(await createImageBitmap(canvas));
+        }
+        const preEvs = soundEvents; soundEvents = [];
+        if (PRE_N) advance();
+        let tailN = 0;
         const chaosBuf = document.createElement("canvas");
         chaosBuf.width = canvas.width; chaosBuf.height = canvas.height;
         while (true) {
@@ -8529,8 +8615,16 @@ If you want to offset all timestamps of a track such that the first one is zero,
             chaosBuf.getContext("2d").drawImage(canvas, 0, 0);
             drawChaosOpen((frame - f0) / VIDEO_FPS / CHAOS_DUR, chaosBuf);
           }
+          drawComebackBeats();
           if (!hook && (frame - f0) / VIDEO_FPS < HOOK_BANNER_T) drawHookBanner((frame - f0) / VIDEO_FPS); // büyük EN+TR hook, ilk kareden
-          else if (winner) {
+          if (PRE_N && winner && simTime - winnerTime >= RECORD_TAIL - LOOP_FADE && tailN < PRE_N) {
+            ctx.save();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            const u = (tailN + 1) / PRE_N; ctx.globalAlpha = u * u * (3 - 2 * u);
+            ctx.drawImage(pre[tailN], 0, 0);
+            ctx.restore();
+            pre[tailN++].close();
+          } else if (hook && winner) {
             const k = (simTime - winnerTime - (RECORD_TAIL - LOOP_FADE)) / LOOP_FADE;
             if (k > 0) {
               ctx.save();
@@ -8541,7 +8635,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
             }
           }
           await encodeNow();
-          if (winner && simTime - winnerTime >= RECORD_TAIL) break;
+          if (PRE_N ? tailN >= PRE_N : winner && simTime - winnerTime >= RECORD_TAIL) break;
           if (simTime > 90) break;
           if (frame % 15 === 0) {
             const pct = Math.min(99, Math.round((100 * (simTime / PLAY + introS)) / expectedEnd));
@@ -8561,9 +8655,10 @@ If you want to offset all timestamps of a track such that the first one is zero,
           recordBtn.textContent = "Mixing audio...";
           await nextTick();
           const mainEvs = soundEvents.map((e) => ({ ...e, t: simToVideo(e.t) }));
+          for (const e of preEvs) { const k = preSim.findIndex((t) => t >= e.t); mainEvs.push({ ...e, t: duration - (PRE_N - Math.max(0, k)) / VIDEO_FPS }); }
           const evs = hook ? [{ type: "boom", t: 0.02, v: 0.5 }, { type: "rewind", t: HOOK_DUR, v: 0 }, ...mainEvs]
             : CHAOS_OPEN ? [{ type: "boom", t: 0.0, v: 1 }, { type: "boom", t: 0.09, v: 0.6 }, ...mainEvs] : mainEvs;
-          const music = settings.music !== false ? { seed, end: duration, drop: hook ? introS : CHAOS_OPEN ? 0.02 : 0.3, win: winner ? simToVideo(winnerTime) : 0 } : null;
+          const music = settings.music !== false ? { seed, end: duration, drop: hook ? introS : 0, loop: !hook, win: winner ? simToVideo(winnerTime) : 0 } : null;
           const buf = await renderAudio(evs, duration, music);
           const aenc = new AudioEncoder({
             output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),

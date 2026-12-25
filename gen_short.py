@@ -177,7 +177,8 @@ def build_config(rnd, forced, pool_ids, presets, force_mode=None, fav=None):
 def describe(cfg, forced):
     m = cfg["mode"]
     parts = [m]
-    if m == "race": parts.append(f"{cfg['raceMap']} · {cfg['raceCount']} racers")
+    if m == "race" and cfg.get("raceVs"): parts.append(f"{cfg['raceMap']} · {cfg['raceVs']['n']} {cfg['raceVs']['id']} vs {cfg['raceVs']['n']} countries")
+    elif m == "race": parts.append(f"{cfg['raceMap']} · {cfg['raceCount']} racers")
     if m == "onevsn": parts.append(f"{cfg['ovn']['hero']} vs {cfg['ovn']['count']} {cfg['ovn']['group']}")
     if m == "teams": parts.append(cfg["preset"])
     if m == "data": parts.append(cfg["stat"])
@@ -290,6 +291,9 @@ def make_tags(title, info, cfg):
              "rps": (["rock paper scissors", "rock paper scissors simulation"] if cfg.get("rpsTheme") != "elements" else ["water vs fire vs grass", "elements battle"]) + ["who wins", "satisfying", "comeback"],
              "merge": ["merge", "final form", "suika", "satisfying", "merge balls"],
              "conquest": ["voronoi", "voronoi conquest", "territory war", "laser battle", "who wins", "fight", "rematch"]}.get(m, [])
+    if cfg.get("raceVs"):
+        n = cfg["raceVs"]["n"]
+        tags += [f"{n} vs {n}", f"{n} vs {n} marble race", "marble race vs countries"]
     if m == "rps":  # ülke etiketleri yok
         tags = [t for t in tags if t not in ("countryballs", "country balls", "flags", "countries")]
     if cfg.get("superpowers"): tags.append("superpowers")
@@ -316,7 +320,10 @@ def main():
     ap.add_argument("--series", choices=["auto", "yes", "no"], default="auto", help="Voronoi Conquest serisi (auto: 20-22 saatleri)")
     ap.add_argument("--series-state", default=None, help="series.json (girdi)")
     ap.add_argument("--series-out", default=None, help="güncellenmiş series.json (çıktı)")
+    ap.add_argument("--race-vs", default=None, help="bilye yarışı: 25 aynı ülke vs 25 farklı ülke (ör. IN ya da IN:25); ilk bitiren kazanır, kazanan rastgele")
     a = ap.parse_args()
+    if a.race_vs:  # 25 Aralık 2026: "25 India vs 25 countries" marble race (Ömür)
+        a.mode, a.force_home, a.fav = "race", "no", None
     seed = a.seed if a.seed is not None else int(time.time())
     rnd = random.Random(seed)
     roll = rnd.random()
@@ -336,6 +343,11 @@ def main():
     holder = {}
 
     def builder(pool, presets):
+        if a.race_vs:
+            vid, _, vn = a.race_vs.upper().partition(":")
+            cfg = build_config(rnd, False, pool, presets, "race", None)
+            cfg.update(raceVs={"id": vid, "n": int(vn or 25)}, includeHome=False, homeWins=False, favWins=None, picks=[])
+            return cfg
         if not is_series:
             return build_config(rnd, forced, pool, presets, a.mode, fav)
         st, plan = series_plan(series_state, rnd, pool)

@@ -1656,7 +1656,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       tour: null, tourPicks: [],
       rival: { a: "TR", b: "GR", wins: [0, 0], games: [] }, rivalForce: "random",
       streak: { home: "TR", count: 0, best: 0, next: null, history: [] }, streakForce: "home",
-      raceCount: 8, raceMap: "mixed",
+      raceCount: 8, raceMap: "mixed", raceVs: null, // raceVs: { id: "IN", n: 25 } → 25 India vs 25 ülke yarışı
       weaponsCount: 2, escapeCount: 6, plinkoCount: 7, bucketsCount: 6, swarmCount: 4, hordeCount: 2, hordeSize: 100000,
       rpsCount: 3, rpsTheme: "rps", rpsSize: 35, mergeCount: 8, conquestCount: 2, hook: true, music: true,
       series: null, // Voronoi Conquest serisi: { n, tag: first|new|rematch, a, b, champ, streak, abil: {id: yetenek}, buffs: {id: k} } — otomatik üretici yazar
@@ -1835,6 +1835,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       if (mode === "onevsn") return buildOvnLineup();
       if (mode === "rps") return rpsTheme().ids.map((id) => ({ id, name: RP_ITEMS[id].name, color: RP_ITEMS[id].color, team: id }));
       if (mode === "merge") return buildMergeLineup();
+      if (raceVs()) return buildRaceVsLineup();
       let ids;
       if (mode === "conquest" && cqSeries()) { const S = cqSeries(); ids = [S.a, S.b]; }
       else if (mode === "tournament") {
@@ -1877,6 +1878,17 @@ If you want to offset all timestamps of a track such that the first one is zero,
       }
       if (mode === "territory") lineup.forEach((c) => { c.startLines = 0; });
       return lineup;
+    }
+
+    function buildRaceVsLineup() {
+      const V = raceVs();
+      const others = shuffleRng(poolForMode().map((c) => c.id).filter((id) => id !== V.id)).slice(0, V.n);
+      const mk = (id, uid) => { const o = { ...ALL_BY_ID[id], team: id, uid }; if (id === "TR") o.color = TURKEY.color; else if (id !== "E_OT") delete o.color; return o; };
+      const heroes = Array.from({ length: V.n }, (_, i) => mk(V.id, V.id + "#" + i));
+      const rest = others.map((id) => mk(id, id));
+      assignColors([heroes[0], ...rest]);
+      heroes.forEach((h) => { h.color = heroes[0].color; });
+      return [...heroes, ...rest];
     }
 
     function teamScoreText() {
@@ -1923,8 +1935,11 @@ If you want to offset all timestamps of a track such that the first one is zero,
     };
     let race = null;
     function isRace() { return settings.mode === "race"; }
+    // "25 India vs 25 countries" (25 Aralık 2026): aynı ülkeden n bilye vs her biri farklı ülkeden n bilye. İlk bitiren bilye kazanır.
+    const RACE_VS_R = 11; // 2n bilye pistte sıkışmasın diye daha küçük
+    function raceVs() { const v = settings.raceVs; return isRace() && v && v.id && ALL_BY_ID[v.id] ? { id: v.id, n: Math.max(5, Math.min(30, v.n | 0 || 25)) } : null; }
     function raceMap() { return RACE_MAPS[settings.raceMap] || RACE_MAPS.mixed; }
-    function totalBalls() { return isRace() ? (RACE_COUNTS.includes(settings.raceCount) ? settings.raceCount : 8) : isArcade() ? arcCount() : TOTAL_BALLS; }
+    function totalBalls() { return isRace() ? raceVs() ? raceVs().n : (RACE_COUNTS.includes(settings.raceCount) ? settings.raceCount : 8) : isArcade() ? arcCount() : TOTAL_BALLS; }
 
     function buildTrack() {
       const T = { segs: [], pegs: [], spins: [], lava: [], doors: [], safe: [], sections: [], buckets: new Map() };
@@ -2122,12 +2137,20 @@ If you want to offset all timestamps of a track such that the first one is zero,
       const n = countries.length;
       const slots = shuffleRng(countries.map((_, i) => i));
       const span = Math.min(RACE_WALL_R - RACE_WALL_L - 60, n * (RACE_R * 2 + 10));
+      const VS = raceVs(), R0 = VS ? RACE_VS_R : RACE_R, gapX = R0 * 2 + 6;
+      const cols = VS ? Math.max(1, Math.floor((RACE_WALL_R - RACE_WALL_L - 44) / gapX)) : n;
       countries.forEach((c, i) => {
         const k = slots[i];
-        c.x = W / 2 - span / 2 + (n > 1 ? (k * span) / (n - 1) : span / 2);
-        c.y = T.gateY - RACE_R - 5;
+        if (VS) { // kapının üstünde sıra sıra (alttan yukarı), sıralar yarım aralık kaydırılmış
+          const row = Math.floor(k / cols), col = k % cols, rowN = Math.min(cols, n - row * cols);
+          c.x = W / 2 + (col - (rowN - 1) / 2) * gapX + (row % 2 ? gapX / 4 : -gapX / 4);
+          c.y = T.gateY - R0 - 5 - row * (R0 * 2 + 3);
+        } else {
+          c.x = W / 2 - span / 2 + (n > 1 ? (k * span) / (n - 1) : span / 2);
+          c.y = T.gateY - RACE_R - 5;
+        }
         c.vx = 0; c.vy = 0;
-        c.r = RACE_R;
+        c.r = R0;
         c.rot = rng() * Math.PI * 2;
         c.done = false;
         c.lines = [];
@@ -2260,8 +2283,8 @@ If you want to offset all timestamps of a track such that the first one is zero,
         race.order.push(b);
         race.firstTimes.push(t);
         const n = countries.length;
-        b.x = W / 2 + (k - (n - 1) / 2) * Math.min(38, (RACE_WALL_R - RACE_WALL_L - 40) / n);
-        b.y = race.trayY - b.r;
+        if (raceVs()) { const per = 16, sp = b.r * 2 + 4, j = k % per; b.x = W / 2 + (j % 2 ? -1 : 1) * Math.ceil(j / 2) * sp; /* 1. ortada, sonrakiler iki yana */ b.y = race.trayY - b.r - Math.floor(k / per) * (b.r * 2 + 2); }
+        else { b.x = W / 2 + (k - (n - 1) / 2) * Math.min(38, (RACE_WALL_R - RACE_WALL_L - 40) / n); b.y = race.trayY - b.r; }
         b.vx = b.vy = 0;
         createParticles(b.x, race.finishY, b.color, k === 0 ? 40 : 14);
         if (k === 0) { winner = b; declareWinner(); }
@@ -5228,8 +5251,8 @@ If you want to offset all timestamps of a track such that the first one is zero,
         if (st.length < 3) return;
         st.forEach((c, r) => {
           if (c.done) return;
-          const gap = m === "buckets" ? st[0].count - c.count : 0, lo = hookLow[c.id];
-          if (!lo || r > lo.r || (r === lo.r && gap > lo.gap)) hookLow[c.id] = { t: simTime, r, n: st.length, gap, lvl: c.lvl | 0 };
+          const gap = m === "buckets" ? st[0].count - c.count : 0, hk = c.uid || c.id, lo = hookLow[hk];
+          if (!lo || r > lo.r || (r === lo.r && gap > lo.gap)) hookLow[hk] = { t: simTime, r, n: st.length, gap, lvl: c.lvl | 0 };
         });
       } else if (LOW_HOOK_MODES.includes(m) && !arc) {
         const live = countries.filter((c) => c.alive), cnt = live.map((c) => aliveLineCount(c));
@@ -5245,7 +5268,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
     }
     function lowHook() {
       if (!winner || !hookLow) return null;
-      const m = settings.mode, lo = hookLow[winner.id];
+      const m = settings.mode, lo = hookLow[winner.uid || winner.id];
       if (!lo || !(lo.t > INTRO_TIME + 1.5 && winnerTime - lo.t > 2)) return null;
       const base = { t: lo.t, color: winner.color, id: winner.id };
       if (m === "weapons") {
@@ -5255,7 +5278,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       if (m === "plinko") return { ...base, big: "ALMOST OUT 😱", sub: `${winner.name} landed in the lowest bin` };
       if (m === "buckets" || m === "escape" || m === "race") {
         if (lo.r < lo.n - 1 || (m === "buckets" && lo.gap < 5)) return null;
-        return { ...base, big: "LAST PLACE 😱", sub: m === "buckets" ? `${winner.name} was ${lo.gap} balls behind…` : m === "escape" ? `${winner.name} was still in ring ${lo.lvl + 1}…` : `${winner.name} was behind everyone…` };
+        return { ...base, big: "LAST PLACE 😱", sub: m === "buckets" ? `${winner.name} was ${lo.gap} balls behind…` : m === "escape" ? `${winner.name} was still in ring ${lo.lvl + 1}…` : raceVs() && winner.id === raceVs().id ? `this ${winner.name} marble was behind everyone…` : `${winner.name} was behind everyone…` };
       }
       if (lo.n > 3 || lo.others < Math.max(6, lo.n * 3)) return null;
       return { ...base, big: `${lo.n} LINE${lo.n > 1 ? "S" : ""} LEFT`, sub: `vs ${lo.others} enemy lines…` };
@@ -5406,6 +5429,7 @@ If you want to offset all timestamps of a track such that the first one is zero,
       if (m === "horde") { const k = hordeSize(); return { en: `Can 1 country beat ${fmtN(k)}? 🤯`, tr: `1 ülke ${trNum(k)}${trAcc(k)} yenebilir mi? 🤯`, c: "#facc15" }; }
       if (m === "onevsn") { const k = Math.max(1, n - 1); return { en: `Can 1 country beat ${k} countries? 🤯`, tr: `1 ülke ${k} ülkeyi yenebilir mi? 🤯`, c: "#facc15" }; }
       if (m === "merge") return { en: "Every merge, it gets BIGGER 👑", tr: "Her birleşmede BÜYÜYOR 👑", c: "#facc15" };
+      if (raceVs()) { const V = raceVs(), hn = nice(ALL_BY_ID[V.id].name); return { en: [`${V.n} ${hn} vs ${V.n} countries`, "Who wins? 🏁"], tr: `${V.n} ${hn} vs ${V.n} ülke. Kim kazanır? 🏁`, c: "#38bdf8" }; }
       const win = m === "race" || m === "escape" || m === "buckets";
       const [k, en, tr] = m === "rps" ? [3, "sides", "taraf"] : m === "teams" ? [2, "teams", "takım"] : m === "empires" ? [n, "empires", "imparatorluk"] : [n, "countries", "ülke"];
       const em = { race: "🏁", escape: "🌀", buckets: "🪣", rps: "✂️", plinko: "🎯", swarm: "🧬" }[m] || "🌍";
@@ -6987,6 +7011,10 @@ If you want to offset all timestamps of a track such that the first one is zero,
         rows.push(vs(countries[0], countries[1]));
       }
       else if (m === "race") {
+        const V = raceVs();
+        if (V) {
+          rows.push({ size: 30, segs: [{ t: `${V.n} ${ALL_BY_ID[V.id].name}`, c: countries[0] ? countries[0].color : "#facc15", glow: 1 }, { t: "VS", c: "#ffffff", size: 22 }, { t: `${V.n} COUNTRIES`, c: "#38bdf8", glow: 1 }] });
+        } else
         rows.push({ size: 36, segs: [{ t: "🏁 COUNTRY RACE", c: "#facc15", glow: 1 }] });
         if (raceMap().hard) rows.push({ size: 22, segs: [{ t: raceMap().label.toUpperCase() + " · SURVIVE THE LAVA", c: "#f97316", glow: 1 }] });
         else rows.push({ size: 18, segs: [{ t: "WHO CROSSES THE LINE FIRST?", c: "#ffffff" }] });
@@ -8099,6 +8127,8 @@ If you want to offset all timestamps of a track such that the first one is zero,
         const RM = raceMap();
         const mt = settings.raceMap && settings.raceMap !== "mixed" ? ` ${RM.label}` : "";
         const rt = RM.hard ? " #hardcore" : "";
+        const V = raceVs();
+        if (V) return `${V.n} ${name(V.id)} vs ${V.n} Countries: Who Wins? 🏁 Marble Race ${flagsText([{ id: V.id }])} 🆚 🌍 ${tail}${rt} ${countryTag(V.id)}`;
         return `${lineup.length} Countries, 1 Wins: Which One? 🏁 Marble Race${mt} ${flagsText(lineup)} ${tail}${rt}`;
       }
       if (m === "weapons") {
@@ -8141,7 +8171,8 @@ If you want to offset all timestamps of a track such that the first one is zero,
           ? `\r\n\r\n${home} is undefeated: ${curMatchInfo.count} ${curMatchInfo.count === 1 ? "win" : "wins in a row"}. A new opponent every day — comment who can stop the streak!`
           : `\r\n\r\nDay 1 of ${home}'s undefeated challenge. A new opponent every day — comment who should be next!`;
       }
-      if (m === "race") d += raceMap().hard
+      if (m === "race" && raceVs()) { const V = raceVs(), hn = nice(ALL_BY_ID[V.id].name); d += `\r\n\r\n${V.n} ${hn} marbles vs ${V.n} marbles from ${V.n} different countries. Same track, pure physics — the first marble across the finish line wins.${raceMap().hard ? " Touch the lava and you're out!" : ""} Comment which country should take on ${V.n} countries next!`; }
+      else if (m === "race") d += raceMap().hard
         ? "\r\n\r\nHardcore marble race: touch the lava and you're out. First country across the finish line wins. Comment your country and it races next!"
         : "\r\n\r\nMarble race: the first country across the finish line wins. Comment your country and it races next!";
       if (m === "weapons") d += "\r\n\r\nWeapon ball duel: every hit makes the weapon stronger — sword gains damage, spear gains reach, daggers spin faster, hammer hits harder. Comment which countries should fight next!";

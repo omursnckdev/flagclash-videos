@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # FlagClashSim: bir Short üretir, "media" dalına koyar ve herkese açık video_url ile JSON yazar.
-# Kullanım: bash run_short.sh   (çıktının son satırı JSON)
+# Kullanım: bash run_short.sh [gen_short.py seçenekleri, ör. --mode merge]   (çıktının son satırı JSON)
 set -euo pipefail
 REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
 REMOTE="https://github.com/omursnckdev/flagclash-videos"
@@ -9,7 +9,7 @@ mkdir -p "$OUT"
 python3 -c "import playwright" 2>/dev/null || pip install --quiet --break-system-packages playwright >/dev/null
 # Voronoi Conquest serisinin durumu (FIGHT #N, şampiyon, rövanş): depodaki "series" dalında series.json
 git -C "$REPO_DIR" fetch -q --depth 1 origin series 2>/dev/null && git -C "$REPO_DIR" show FETCH_HEAD:series.json > "$OUT/series_in.json" 2>/dev/null || echo '{}' > "$OUT/series_in.json"
-if ! python3 "$REPO_DIR/gen_short.py" --studio "$REPO_DIR/studio.html" --out "$OUT" --series-state "$OUT/series_in.json" --series-out "$OUT/series_out.json" > "$OUT/result.json" 2> "$OUT/stderr.txt"; then
+if ! python3 "$REPO_DIR/gen_short.py" --studio "$REPO_DIR/studio.html" --out "$OUT" --series-state "$OUT/series_in.json" --series-out "$OUT/series_out.json" "$@" > "$OUT/result.json" 2> "$OUT/stderr.txt"; then
   echo "GENERATION_FAILED"; cat "$OUT/result.json"; tail -20 "$OUT/stderr.txt"; exit 1
 fi
 FILE=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['file'])" "$OUT/result.json")
